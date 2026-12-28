@@ -27,7 +27,7 @@
 <dialog class="pane" id="sheet" aria-labelledby="sheetTitle"></dialog>
 
 <script type="module">
-import { connect, renderGrid, paint, live, icon, esc, MAILS, SERVICES } from './deck.js';
+import { connect, renderGrid, paint, live, icon, esc, mail, mailNote, mailTime, SERVICES } from './deck.js';
 import awakeSrc from './awake.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), sheet = $('sheet');
@@ -47,7 +47,7 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
 }
 function notify(m) {
-  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}</b><span>${esc(m.subject)}</span></div>`;
+  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}</b><span>${esc(m.subject)}${m.more ? ` (và ${+m.more} thư khác)` : ''}</span></div>`;
   $('banner').classList.add('show');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 5000);
 }
@@ -59,7 +59,8 @@ function setVolume(v) {
 
 function openSheet(type) {
   const rows = type === 'mail'
-    ? MAILS.map(m => `<article><div><b>${esc(m.from)}</b><time>${m.time}</time></div>${esc(m.subject)}<p>${esc(m.body)}</p></article>`)
+    ? mail.list.map(m => `<article><div><b>${esc(m.from)}</b><time>${mailTime(m.at)}</time></div>${esc(m.subject)}<p>${esc(m.addr)}</p></article>`).concat(
+      mailNote() ? `<p>${esc(mailNote())}</p>` : mail.unread > mail.list.length ? `<p>Còn ${mail.unread - mail.list.length} thư chưa đọc nữa</p>` : [])
     : SERVICES.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${esc(s.state)}</span></div></article>`);
   sheet.innerHTML = `<header><h2 id="sheetTitle">${type === 'mail' ? 'Gmail' : 'Dịch vụ trên Mini PC'}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
   sheet.showModal();
@@ -164,7 +165,8 @@ if (onThisPc || token) send = connect({
   latency: ms => { $('link').textContent = `${Math.max(1, Math.round(ms))} ms`; },
   layout: m => { pages = m.pages; show(page, false); },
   live(m) { const vol = live.vol; Object.assign(live, m); if (dragging) live.vol = vol; paint(grid); },
-  notify: () => notify(MAILS[0]),
+  mail: m => { Object.assign(mail, m); paint(grid); },
+  notify,
   err: m => toast(m.msg),
   denied() { localStorage.removeItem('deckToken'); history.replaceState(null, '', '/'); $('link').textContent = 'Chưa ghép'; notice('Thiết bị này chưa được ghép', howToPair); },
 }, token);

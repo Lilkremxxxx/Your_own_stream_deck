@@ -6,6 +6,9 @@ edition = "2024"
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 getrandom = "0.4.4"
+imap = "=3.0.0-alpha.15"
+mailparse = "0.19.0"
+native-tls = "0.2.18"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tao = "0.38.0"
@@ -22,6 +25,7 @@ features = [
   "Win32_Foundation",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Security_Credentials",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",

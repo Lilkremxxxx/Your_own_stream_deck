@@ -13,6 +13,9 @@ use tray_icon::{
 };
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
+/// The only outside page the window may open: where the user makes the password Deck asks for.
+const APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
+
 #[derive(Debug)]
 pub enum Ask { Show, Quit }
 
@@ -85,7 +88,7 @@ fn window(target: &EventLoopWindowTarget<Ask>, data: &mut WebContext, base: &str
                 .with_browser_accelerator_keys(false)
                 .with_navigation_handler(move |url| url.starts_with(&inside))
                 .with_new_window_req_handler(move |url, _| {
-                    if url.starts_with(&outside) { browse(&url); }
+                    if url.starts_with(&outside) || url == APP_PASSWORDS { browse(&url); }
                     NewWindowResponse::Deny
                 })
                 .with_url(&page)

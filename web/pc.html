@@ -21,6 +21,8 @@
     <h2>Thiết bị</h2>
     <div class="devs" id="devs"></div>
     <button class="btn wide" id="pair">Ghép thiết bị</button>
+    <h2>Gmail</h2>
+    <form id="gmail"></form>
     <h2>Khởi động</h2>
     <label class="check"><input type="checkbox" id="auto"> Tự chạy cùng Windows</label>
   </aside>
@@ -34,7 +36,7 @@
 <dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
 
 <script type="module">
-import { connect, arrange, flip, SHAPES, renderGrid, paint, live, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, icon, esc, PICKABLE, COLORS } from './deck.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
 let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
@@ -201,6 +203,24 @@ $('reset').onclick = async () => {
 $('ping').onclick = () => toast(send({ t: 'notify' }) ? 'Đã gửi tới các deck đang mở' : 'Mất kết nối với Deck');
 
 $('devs').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'revoke', id: b.dataset.id }); };
+// The password goes to the Deck service on this PC only, which checks it with Gmail and keeps it in Windows.
+let gmail;
+function drawGmail() {
+  const { state, user, why } = gmail, on = state === 'on' || state === 'offline';
+  const note = { wait: 'Đang đăng nhập', on: why || 'Đang nhận thư', offline: `Mất kết nối, đang thử lại. ${why}`, refused: `Gmail từ chối: ${why}` }[state];
+  $('gmail').innerHTML = on || state === 'wait'
+    ? `<p class="note"><b>${esc(user)}</b><br>${esc(note)}</p><button class="btn wide" type="button" data-off>Ngắt Gmail</button>`
+    : `${note ? `<p class="note warn" role="alert">${esc(note)}</p>` : ''}
+      <label class="field"><span>Địa chỉ Gmail</span><input id="gUser" type="email" required autocomplete="off" value="${esc(user)}"></label>
+      <label class="field"><span>Mật khẩu ứng dụng (16 chữ)</span><input id="gPass" type="password" required autocomplete="off"></label>
+      <button class="btn wide">Nối Gmail</button>
+      <p class="note">Đây không phải mật khẩu Gmail. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">Tạo mật khẩu ứng dụng</a>, tài khoản cần bật xác minh 2 bước.</p>`;
+}
+$('gmail').onsubmit = e => {
+  e.preventDefault();
+  if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) $('gPass').value = '';
+};
+$('gmail').onclick = e => { if ('off' in e.target.dataset) send({ t: 'gmail', user: '' }); };
 $('auto').onchange = e => { if (!send({ t: 'autostart', on: e.target.checked })) e.target.checked = !e.target.checked; };
 $('pair').onclick = async () => {
   const r = await fetch('/pair-code', { method: 'POST' }).catch(() => null);
@@ -224,6 +244,8 @@ const send = connect({
     known = list.length;
     $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? 'Đang kết nối' : 'Ngoại tuyến'}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="Gỡ ${esc(d.name)}">Gỡ</button></div>`).join('') || '<p class="note">Chưa ghép máy nào.</p>';
   },
+  mail(m) { Object.assign(mail, m); paint(grid); },
+  gmail(m) { if (JSON.stringify(m) !== JSON.stringify(gmail)) { gmail = m; drawGmail(); } },
   autostart: m => { $('auto').checked = m.on; },
   err: m => toast(m.msg),
 });

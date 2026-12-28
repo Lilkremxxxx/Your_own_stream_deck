@@ -33,6 +33,13 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 
 Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa được.
 
+## Gmail
+
+1. Bật xác minh 2 bước cho tài khoản Google, rồi tạo **mật khẩu ứng dụng** tại https://myaccount.google.com/apppasswords.
+2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó.
+
+Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
+
 ## Giới hạn hiện tại
 
 - Nút mic tắt mọi micro của Windows, nên mọi app đều mất mic cùng lúc.
@@ -42,7 +49,6 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 - Windows không cho gửi phím tới app chạy quyền admin, trừ khi Deck cũng chạy quyền admin.
 - Nút mặt trời trên deck giữ màn hình luôn sáng khi Deck đang mở trên màn hình; nên cắm sạc. Sau khi mở lại Deck, chạm một lần bất kỳ để nó chạy tiếp.
 - Nếu router cấp địa chỉ mới cho PC, thiết bị phải ghép lại. Đặt IP cố định cho PC trong router để tránh.
-- Ô Gmail và Mini PC đang là dữ liệu mẫu.
 
 ## Kiểm thử
 

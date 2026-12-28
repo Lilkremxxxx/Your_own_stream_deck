@@ -7,12 +7,13 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
     },
     Win32::{
-        Foundation::ERROR_FILE_NOT_FOUND,
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND},
+        Security::Credentials::*,
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
         System::{Com::*, Registry::*, Shutdown::LockWorkStation},
         UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
-    core::{HSTRING, PCWSTR, w},
+    core::{HSTRING, PCWSTR, PWSTR, w},
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -207,6 +208,43 @@ pub fn alert(text: &str) {
 /// Windows only lets the copy the user just started hand focus to the running one.
 pub fn let_others_take_focus() {
     _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+}
+
+/// Windows Credential Manager: encrypted for this Windows account, so the password is never in a file of ours.
+pub fn secret(name: &str) -> Option<(String, String)> {
+    let mut found = std::ptr::null_mut();
+    unsafe {
+        CredReadW(&HSTRING::from(name), CRED_TYPE_GENERIC, None, &mut found).ok()?;
+        let c = &*found;
+        let user = c.UserName.to_string().ok();
+        let pass = String::from_utf8(std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()).ok();
+        CredFree(found.cast());
+        user.zip(pass)
+    }
+}
+
+pub fn set_secret(name: &str, user: &str, pass: &str) -> Result<()> {
+    let (mut name, mut user) = (HSTRING::from(name).to_vec(), HSTRING::from(user).to_vec());
+    name.push(0);
+    user.push(0);
+    let mut pass = pass.as_bytes().to_vec();
+    let c = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: PWSTR(name.as_mut_ptr()),
+        UserName: PWSTR(user.as_mut_ptr()),
+        CredentialBlob: pass.as_mut_ptr(),
+        CredentialBlobSize: pass.len() as u32,
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        ..Default::default()
+    };
+    unsafe { CredWriteW(&c, 0) }.map_err(|e| e.message())
+}
+
+pub fn forget_secret(name: &str) -> Result<()> {
+    match unsafe { CredDeleteW(&HSTRING::from(name), CRED_TYPE_GENERIC, None) } {
+        Err(e) if e.code() != ERROR_NOT_FOUND.to_hresult() => Err(e.message()),
+        _ => Ok(()),
+    }
 }
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");

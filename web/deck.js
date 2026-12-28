@@ -33,11 +33,16 @@ export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // Sample data; the Rust service will supply these.
-export const MAILS = [
-  { from: 'Thầy hướng dẫn', subject: 'Góp ý chương 3', time: '21:02', body: 'Em xem lại phần thực nghiệm và gửi lại trước thứ Sáu.' },
-  { from: 'Ngân hàng', subject: 'Sao kê tháng 12', time: '19:40', body: 'Sao kê tài khoản tháng 12 của bạn đã sẵn sàng.' },
-  { from: 'GitHub', subject: 'Build thất bại trên main', time: '18:15', body: 'Bước test bị lỗi ở lần chạy gần nhất.' },
-];
+// Unread mail as the PC last reported it. `state`: off, wait, on, offline or refused.
+export const mail = { state: 'wait', unread: 0, list: [] };
+export function mailNote() {
+  return { off: 'Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.', wait: 'Đang nối Gmail', refused: 'Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.',
+    offline: 'Mất kết nối với Gmail, đang thử lại', on: mail.list.length ? '' : 'Không có thư chưa đọc' }[mail.state] || '';
+}
+export function mailTime(at) {
+  const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString('vi', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
+}
 export const SERVICES = [
   { name: 'Bot Telegram', state: 'Đang chạy', ok: true },
   { name: 'Web chính', state: 'Đang chạy', ok: true },
@@ -163,8 +168,7 @@ const inner = {
     `<i>${icon(TYPE_ICON[c.type] || c.icon)}</i>`).join('')}</span><span class="lb">${esc(it.label)}</span>`,
   vol: () => `<span class="fill"></span><span class="ic">${icon('volume')}</span><span class="lb" data-vol></span>`,
   mini: it => `<span class="hd">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft warn">Dữ liệu mẫu</span>`,
-  mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em>Mẫu</em></span>${MAILS.map(m =>
-    `<span class="row"><b>${esc(m.from)}</b><small>${esc(m.subject)}</small></span>`).join('')}`,
+  mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   media: (it, _, edit) => {
     const t = edit ? 'span' : 'button';
     return `<${t} data-media="prev" aria-label="Bài trước">${icon('prev')}</${t}><${t} data-media="toggle" aria-label="Phát hoặc tạm dừng"><span class="p1">${icon('play')}</span><span class="p2">${icon('pause')}</span></${t}><${t} data-media="next" aria-label="Bài sau">${icon('next')}</${t}>`;
@@ -194,6 +198,14 @@ export function paint(root) {
     t.style.setProperty('--v', (live.vol ?? 0) / 100);
     t.querySelector('[data-vol]').textContent = live.vol ?? '--';
     if (t.getAttribute('role') === 'slider') t.setAttribute('aria-valuenow', live.vol ?? 0);
+  });
+  root.querySelectorAll('.t-mail').forEach(t => {
+    const note = mailNote();
+    t.querySelector('em').textContent = mail.state === 'offline' ? 'Mất mạng' : mail.unread ? `${mail.unread} chưa đọc` : '';
+    t.querySelectorAll('.row').forEach((r, i) => {
+      const m = mail.list[i];
+      r.innerHTML = m ? `<b>${esc(m.from)}</b><small>${esc(m.subject)}</small>` : i === 0 && note ? `<small class="say">${esc(note)}</small>` : '';
+    });
   });
   root.querySelectorAll('.t-media').forEach(t => t.classList.toggle('playing', live.playing));
   root.querySelectorAll('.meter').forEach(m => {
