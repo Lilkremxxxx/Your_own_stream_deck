@@ -17,7 +17,7 @@ Cần [rustup](https://rustup.rs). `build.ps1` tự lo phần link, không cần
 
 ## Tường lửa
 
-Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Mở riêng cho mạng nhà (PowerShell quyền admin):
+Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Chạy lệnh này **trước khi mở Deck lần đầu**, trong PowerShell quyền admin tại folder dự án. Nếu Windows hỏi mà bạn bấm Hủy, nó có thể tạo luật chặn, và luật chặn thắng luật cho phép.
 
 ```powershell
 New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Program "$PWD\target\release\deck.exe" -Action Allow
@@ -34,6 +34,8 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 ## Giới hạn hiện tại
 
 - Nút mic tắt mọi micro của Windows, nên mọi app đều mất mic cùng lúc.
+- Nếu tắt Deck khi mic đang tắt, lần mở sau Deck chỉ bật lại mic mặc định. Mic khác thì bật trong Cài đặt âm thanh.
+- "Tắt tiếng Discord" gửi Ctrl + Shift + D. Muốn dùng khi đang chơi game, hãy gán phím này trong Discord → Cài đặt → Phím tắt.
 - Kết nối là HTTP: máy khác trong mạng nhà có thể nghe lén. Đừng dùng trên Wi-Fi công cộng.
 - Windows không cho gửi phím tới app chạy quyền admin, trừ khi Deck cũng chạy quyền admin.
 - Đổi mạng thì phải mở lại Deck.

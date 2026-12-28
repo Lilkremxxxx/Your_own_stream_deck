@@ -1,4 +1,4 @@
-// node tests/service.mjs   (needs: ./build.ps1 build, and no other Deck running)
+// node tests/service.mjs [path to deck.exe]   (needs: ./build.ps1 build, and no other Deck running)
 // Pairing and permissions, over loopback only. Never touches the mic, the volume or the keyboard.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-test-'));
 const PC = 'localhost:8787', LAN = '127.0.0.2:8787';
-const start = () => spawn('target/debug/deck.exe', { env: { ...process.env, DECK_DIR: dir, DECK_LAN_IP: '127.0.0.2' }, stdio: 'ignore' });
+const start = () => spawn(process.argv[2] ?? 'target/debug/deck.exe', { env: { ...process.env, DECK_DIR: dir, DECK_LAN_IP: '127.0.0.2' }, stdio: 'ignore' });
 const post = (host, path, body, origin = `http://${host}`) => fetch(`http://${host}${path}`, {
   method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
 
