@@ -312,6 +312,7 @@ fn router(ctx: Ctx) -> Router {
         .route("/index.html", get(|| page(include_str!("../web/index.html"))))
         .route("/style.css", get(|| file("text/css; charset=utf-8", include_str!("../web/style.css"))))
         .route("/deck.js", get(|| file("text/javascript; charset=utf-8", include_str!("../web/deck.js"))))
+        .route("/awake.js", get(|| file("text/javascript; charset=utf-8", include_str!("../web/awake.js"))))
         .route("/ws", get(ws))
         .route("/pair", post(pair));
     if ctx.pc {
