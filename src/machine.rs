@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::win::one_line;
 
 const EVERY: Duration = Duration::from_secs(3);
-const PATIENCE: Duration = Duration::from_secs(4);
+pub const PATIENCE: Duration = Duration::from_secs(4);
 const MAX_REPLY: usize = 256 * 1024;
 
 const GLANCES: u16 = 61208;
@@ -45,8 +45,18 @@ impl Place {
     pub fn service(link: &str, machine: &Self) -> Result<Self, String> {
         match link.trim().parse() {
             Ok(port) if port > 0 => Ok(Self { host: machine.host.clone(), port }),
-            _ => Self::parse(link, |https| if https { 443 } else { 80 }),
+            _ => Self::web(link),
         }
+    }
+
+    pub fn web(link: &str) -> Result<Self, String> { Self::parse(link, |https| if https { 443 } else { 80 }) }
+
+    pub fn host(&self) -> &str { &self.host }
+
+    /// For the Host header, where the usual port is left out.
+    pub fn header(&self, usual: u16) -> String {
+        let s = self.to_string();
+        if self.port == usual { s.trim_end_matches(&format!(":{usual}")).to_owned() } else { s }
     }
 
     fn parse(link: &str, usual: impl Fn(bool) -> u16) -> Result<Self, String> {
@@ -98,7 +108,7 @@ impl Target {
 }
 
 /// Runs until `tell` returns false.
-pub fn watch(target: Target, tell: impl Fn(News) -> bool + Send + 'static) {
+pub fn watch(target: Target, mut tell: impl FnMut(News) -> bool + Send + 'static) {
     thread::spawn(move || loop {
         let start = Instant::now();
         let news = thread::scope(|s| {
@@ -110,7 +120,7 @@ pub fn watch(target: Target, tell: impl Fn(News) -> bool + Send + 'static) {
     });
 }
 
-fn connect(at: &Place) -> std::io::Result<TcpStream> {
+pub fn connect(at: &Place) -> std::io::Result<TcpStream> {
     let all: Vec<SocketAddr> = (at.host.as_str(), at.port).to_socket_addrs()?.take(2).collect();
     let mut last = ErrorKind::AddrNotAvailable.into();
     for a in all {

@@ -14,6 +14,7 @@ const ICONS = {
   work: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2h.01"/>',
   devices: '<rect x="3" y="4" width="13" height="16" rx="2.5"/><path d="M19 8.5h.5A1.5 1.5 0 0 1 21 10v8.5a1.5 1.5 0 0 1-1.5 1.5H19M8 17h3"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
@@ -40,6 +41,8 @@ export function mailNote() {
   return { off: 'Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.', wait: 'Đang nối Gmail', refused: 'Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.',
     offline: 'Mất kết nối với Gmail, đang thử lại', on: mail.list.length ? '' : 'Không có thư chưa đọc' }[mail.state] || '';
 }
+// What the PC last saw at each link button, by button id: { ok, text }.
+export const links = {};
 export function mailTime(at) {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
   return d.toLocaleString('vi', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
@@ -167,6 +170,7 @@ const meter = (k, name) => `<span class="meter" data-m="${k}"><span>${name}</spa
 const inner = {
   key: it => `<span class="ic">${icon(it.icon)}</span><span class="lb">${esc(it.label)}</span>`,
   mic: () => `<span class="ic on">${icon('mic')}</span><span class="ic off">${icon('micOff')}</span><span class="lb" data-mic></span>`,
+  link: it => `<span class="ic">${icon(it.icon)}</span><i class="dot"></i><span class="lb">${esc(it.label)}<small></small></span>`,
   folder: (it, pages) => `<span class="peek">${(pages[it.page]?.items || []).slice(0, 4).map(c =>
     `<i>${icon(TYPE_ICON[c.type] || c.icon)}</i>`).join('')}</span><span class="lb">${esc(it.label)}</span>`,
   vol: () => `<span class="fill"></span><span class="ic">${icon('volume')}</span><span class="lb" data-vol></span>`,
@@ -187,7 +191,7 @@ export function renderGrid(root, pages, pageId, edit = false) {
     const role = edit ? `role="button" tabindex="0" draggable="true" aria-label="Sửa ${esc(it.label)}"`
       : it.type === 'vol' ? 'role="slider" tabindex="0" aria-label="Âm lượng" aria-valuemin="0" aria-valuemax="100"' : '';
     const color = (COLORS[it.color] || COLORS.white)[1];
-    return `<${tag} class="tile t-${it.type}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
+    return `<${tag} class="tile t-${it.type}${it.type === 'link' ? ' t-key' : ''}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
   }).join('') + '<span class="cell"></span>'.repeat(Math.max(0, free)); });
   paint(root);
 }
@@ -217,6 +221,11 @@ export function paint(root) {
     m.style.setProperty('--v', (v ?? 0) / 100);
     m.classList.toggle('high', v >= 85);
     m.querySelector('em').textContent = v == null ? '–' : `${Math.round(v)}%`;
+  });
+  root.querySelectorAll('.t-link').forEach(t => {
+    const l = links[t.dataset.id];
+    t.classList.toggle('up', !!l?.ok); t.classList.toggle('down', l?.ok === false);
+    t.querySelector('small').textContent = t.classList.contains('arm') ? 'Chạm lần nữa để gửi' : l?.text ?? '';
   });
   root.querySelectorAll('.t-mini .ft').forEach(f => {
     f.textContent = machineNote();

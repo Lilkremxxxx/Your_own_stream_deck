@@ -80,7 +80,7 @@
 <dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
 
 <script type="module">
-import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, machine, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, links, machine, icon, esc, PICKABLE, COLORS } from './deck.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
 let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
@@ -90,6 +90,7 @@ const LIB = [
   ['key', 'Phím tắt, macro', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
   ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
   ['mini', 'Theo dõi máy khác', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
+  ['link', 'Theo dõi link, gửi lệnh', 'browser', 1, 1],
 ];
 // Windows keeps these for itself, so they cannot be recorded by pressing them.
 const RESERVED = ['Alt + Tab', 'Win + Tab', 'Win + D', 'Win + L', 'Win + Shift + S', 'Alt + F4'];
@@ -119,6 +120,25 @@ function keyPanel(it) {
       <div class="field"><span>Thêm phím của Windows</span>${chips(['Win', 'Enter', ...RESERVED])}</div>
       <p class="note">Ứng dụng đang mở sẵn thì Deck bỏ qua bước mở, không kéo nó lên trước. Bấm nút lần nữa khi macro đang chạy để dừng.</p>
       <div class="field"><button class="btn wide" data-try>Chạy thử</button></div>`;
+}
+// The link that is watched goes through "Kiểm tra" like the others. The one that sends cannot be tried without setting it off.
+function linkPanel(it) {
+  return `<div class="field"><span>Link theo dõi</span><div class="devs" id="lNow">${it.link ? row(it.link, links[it.id]?.text ?? 'Đang kiểm tra', links[it.id]?.ok !== false, '', 'Bỏ') : ''}</div></div>
+    <form id="lForm" ${it.link ? 'hidden' : ''}><input class="line" aria-label="Link theo dõi" required autocomplete="off" spellcheck="false" placeholder="http://100.x.y.z:3000">
+      <button class="btn wide">Kiểm tra</button><p class="note" role="status"></p><button class="btn wide go" type="button" hidden>Theo dõi link này</button></form>
+    <form id="lSend"><label class="field"><span>Khi chạm 2 lần, gửi lệnh tới link (không bắt buộc)</span><input autocomplete="off" spellcheck="false" placeholder="https://.../restart" value="${esc(it.send?.link ?? '')}"></label>
+      <div class="field"><div class="seg">${['POST', 'GET'].map(m => `<button type="button" data-method="${m}" aria-pressed="${m === (it.send?.method ?? 'POST')}">${m}</button>`).join('')}</div></div>
+      <button class="btn wide">Lưu lệnh</button>${it.send ? '<button class="btn wide" type="button" data-try>Gửi thử ngay</button>' : ''}</form>`;
+}
+function bindLink(it) {
+  const save = fn => { change(fn); return true; };
+  checked.link = checker($('lForm'), 'link', link => save(() => { it.link = link.trim(); }));
+  onRow('lNow', () => save(() => { delete it.link; }));
+  $('lSend').onsubmit = e => {
+    e.preventDefault();
+    const link = $('lSend').querySelector('input').value.trim(), method = $('lSend').querySelector('[aria-pressed=true]').dataset.method;
+    save(() => { if (link) it.send = { link, method }; else delete it.send; });
+  };
 }
 const current = () => pages[page].items.find(i => i.id === sel);
 let toastTimer;
@@ -160,15 +180,17 @@ function draw(redrawPanel = true) {
 function drawPanel() {
   const it = current();
   if (!it) { panel.innerHTML = '<h2>Chỉnh nút</h2><p class="note">Bấm vào một nút để sửa. Kéo nút tới ô bất kỳ, ô trống được giữ nguyên. Màn ngang và màn dọc xếp riêng.</p>'; return; }
-  const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'] }[it.type];
+  const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'], link: ['1x1', '2x1', '2x2'] }[it.type];
   panel.innerHTML = `<h2>Chỉnh nút</h2>
     ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>Tên</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
-    ${it.type === 'key' ? `${keyPanel(it)}
+    ${it.type === 'link' ? linkPanel(it) : ''}
+    ${it.type === 'key' || it.type === 'link' ? `${it.type === 'key' ? keyPanel(it) : ''}
       <div class="field"><span>Biểu tượng</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
       <div class="field"><span>Màu</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
     ${sizes ? `<div class="field"><span>Kích thước</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
     ${it.type === 'folder' ? '<div class="field"><button class="btn" data-open>Mở folder này</button></div>' : ''}
     <button class="btn danger" data-del>Xóa nút</button>`;
+  if (it.type === 'link') bindLink(it);
 }
 
 $('lib').innerHTML = LIB.map(([t, n, ic]) => `<button data-add="${t}">${icon(ic)}${n}</button>`).join('');
@@ -194,7 +216,8 @@ panel.onclick = e => {
   const b = e.target.closest('button'), it = current();
   if (!b || !it) return;
   const d = b.dataset;
-  if (d.icon) change(() => { it.icon = d.icon; });
+  if (d.method) b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  else if (d.icon) change(() => { it.icon = d.icon; });
   else if (d.mode === 'many' && !it.steps) change(() => { it.steps = it.hotkey ? [{ do: 'key', v: it.hotkey }] : []; });
   else if (d.mode === 'one' && it.steps) change(() => { delete it.steps; });
   else if (d.new || (d.key && it.steps)) addStep(it, d.key ? { do: 'key', v: d.key } : { do: d.new, v: { key: 'Enter', text: '', wait: 1 }[d.new] });
@@ -403,7 +426,14 @@ const send = connect({
   machine(m) { Object.assign(machine, m); paint(grid); drawMachine(); drawMenu(); },
   target(m) { watched = m; drawMachine(); },
   gmail(m) { if (JSON.stringify(m) !== JSON.stringify(gmail)) { gmail = m; drawGmail(); drawMenu(); } },
-  checked: m => checked[m.kind](m),
+  checked: m => checked[m.kind]?.(m),
+  links(m) {
+    for (const id in links) delete links[id];
+    Object.assign(links, m.list); paint(grid);
+    const it = current(), note = $('lNow')?.querySelector('small');
+    if (note && links[it?.id]) { note.textContent = links[it.id].text; note.classList.toggle('warn', !links[it.id].ok); }
+  },
+  sent: m => toast(m.text),
   autostart: m => { $('auto').checked = m.on; },
   err: m => toast(m.msg),
 });

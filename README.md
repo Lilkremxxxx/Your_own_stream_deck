@@ -30,10 +30,10 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 - `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
 - `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
 - `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
-- `src/mail.rs`, `src/machine.rs`: Gmail và theo dõi máy khác.
+- `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, theo dõi máy khác và link.
 - `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
 
-Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa được.
+Thiết bị chỉ gửi mã nút. Phím tắt, macro và link nằm trên PC, không gửi xuống thiết bị, và chỉ PC sửa được.
 
 ## Gmail
 
@@ -56,6 +56,17 @@ Xem CPU, RAM, swap và các dịch vụ của một máy khác, ví dụ mini PC
 2. Trong cửa sổ Deck, mở mục **Theo dõi máy khác**, dán link hoặc IP của máy, bấm **Kiểm tra** rồi **Thêm máy này**. Sau đó thêm từng dịch vụ cũng theo cách đó: dán link, hoặc chỉ nhập số cổng trên máy ấy.
 
 Glances không hỏi mật khẩu, ai vào được địa chỉ đó đều xem được thông tin máy. Vì vậy hãy dùng `-B` với IP Tailscale, đừng dùng `0.0.0.0`. Deck chưa hỗ trợ Glances có đặt mật khẩu. "Đang chạy" nghĩa là cổng có trả lời, không phải dịch vụ không có lỗi.
+
+## Cảnh báo và nút theo link
+
+Nút **Theo dõi link, gửi lệnh** làm được hai việc, dùng một hoặc cả hai:
+
+- **Link theo dõi:** Deck mở link đó 15 giây một lần. Nút tô đỏ khi link không trả lời, trả về 404, 410 hoặc lỗi 5xx.
+- **Gửi lệnh:** chạm 2 lần để gửi một yêu cầu POST hoặc GET tới link khác, ví dụ webhook khởi động lại dịch vụ. Deck không tự đi theo link chuyển hướng.
+
+Khi một link, một dịch vụ hoặc cả máy đang theo dõi ngừng trả lời 2 lần liên tiếp, các thiết bị đang mở Deck hiện cảnh báo đỏ, và báo lại khi nó chạy. Thứ đã hỏng từ trước khi mở Deck chỉ tô đỏ, không báo.
+
+Link có thể chứa mã bí mật nên chỉ lưu trên PC, trong `%APPDATA%\Deck\layout.json` (không mã hóa). Thiết bị chỉ nhận tên nút và trạng thái.
 
 ## Macro
 

@@ -1,5 +1,6 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod link;
 mod machine;
 mod mail;
 mod steps;
@@ -7,6 +8,7 @@ mod ui;
 mod win;
 
 use std::{
+    collections::HashMap,
     env, fs,
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, TcpStream, UdpSocket},
@@ -28,6 +30,7 @@ use axum::{
     serve::ListenerExt,
 };
 use serde_json::{Value, json};
+use link::{Health, Link};
 use machine::Place;
 use tao::event_loop::EventLoopProxy;
 use tokio::{net::TcpListener, sync::{broadcast, oneshot}, task::JoinHandle, time::{sleep, sleep_until, timeout}};
@@ -38,7 +41,7 @@ const DEFAULT_LAYOUT: &str = include_str!("../web/default.json");
 struct Device { id: String, name: String, token: String, online: u32 }
 
 #[derive(Clone)]
-enum Event { All(String), Pc(String) }
+enum Event { All(String), Pc(String), Layout }
 
 /// `run` is unique, so a watcher whose account was replaced or removed can no longer speak.
 #[derive(Default)]
@@ -58,6 +61,9 @@ struct App {
     live: Mutex<win::State>,
     gmail: Mutex<Vec<Account>>,
     machine: Mutex<Machine>,
+    /// What each link button last showed, by button id: whether it works, and in words.
+    links: Mutex<HashMap<String, Result<String, String>>>,
+    look: mpsc::Sender<()>,
     running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
@@ -114,12 +120,13 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         .unwrap_or_else(|| serde_json::from_str(DEFAULT_LAYOUT).expect("default layout"));
     let devices = load(&dir.join("devices.json")).map(|v| read_devices(&v)).unwrap_or_default();
     let (bus, _) = broadcast::channel(64);
+    let (look, looks) = mpsc::channel();
     let app = Arc::new_cyclic(|weak: &std::sync::Weak<App>| {
         let weak = weak.clone();
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::default(), machine: Mutex::default(),
+            gmail: Mutex::default(), machine: Mutex::default(), links: Mutex::default(), look,
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -128,6 +135,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     });
     tokio::spawn(follow_lan(app.clone()));
     app.open_mail();
+    watch_links(&app, looks);
     if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::from_json(&v)) { app.watch_machine(t); }
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
@@ -207,12 +215,68 @@ fn check_layout(v: &Value) -> Result<(), String> {
             }
             let hotkey = it["hotkey"].as_str().unwrap_or_default();
             steps::parse(it)?;
+            watched(it)?;
+            action(it)?;
             if !hotkey.is_empty() && win::hotkey(hotkey).is_none() {
                 return Err(format!("Không hỗ trợ phím tắt {hotkey}"));
             }
         }
     }
     Ok(())
+}
+
+/// The link a button keeps an eye on.
+fn watched(it: &Value) -> Result<Option<Link>, String> {
+    it["link"].as_str().filter(|_| it["type"] == "link").map(Link::parse).transpose()
+}
+
+/// Where a button sends a request, and whether as POST.
+fn action(it: &Value) -> Result<Option<(Link, bool)>, String> {
+    let send = &it["send"];
+    if it["type"] != "link" || send.is_null() { return Ok(None); }
+    let post = match send["method"].as_str() { Some("POST") => true, Some("GET") => false, _ => return Err("Bố cục không hợp lệ".into()) };
+    Ok(Some((Link::parse(send["link"].as_str().unwrap_or(""))?, post)))
+}
+
+fn items_mut(pages: &mut Value) -> impl Iterator<Item = &mut Value> {
+    pages.as_object_mut().into_iter().flat_map(|p| p.values_mut()).filter_map(|p| p["items"].as_array_mut()).flatten()
+}
+
+/// Looks at every link button: at once when the layout changes, soon again after a first failure, otherwise every 15 s.
+fn watch_links(app: &Arc<App>, looks: mpsc::Receiver<()>) {
+    let app = Arc::downgrade(app);
+    thread::spawn(move || {
+        let mut health: HashMap<(String, String), Health> = HashMap::new();
+        loop {
+            let Some(app) = app.upgrade() else { return };
+            let todo: Vec<_> = items_mut(&mut app.layout.lock().unwrap().clone()).filter_map(|it| {
+                Some((it["id"].as_str()?.to_owned(), it["label"].as_str()?.to_owned(), it["link"].as_str()?.to_owned(), watched(it).ok()??))
+            }).collect();
+            // Right after the PC wakes up nothing answers, and that says nothing about the links.
+            if lan_ip().is_some() || todo.is_empty() {
+                let mut seen = HashMap::new();
+                for some in todo.chunks(16) {
+                    thread::scope(|s| {
+                        let asked: Vec<_> = some.iter().map(|t| s.spawn(|| t.3.watch())).collect();
+                        for (t, a) in some.iter().zip(asked) { seen.insert(t.0.clone(), a.join().unwrap_or_else(|_| Err("Không trả lời".into()))); }
+                    });
+                }
+                health.retain(|(id, link), _| todo.iter().any(|t| t.0 == *id && t.2 == *link));
+                for (id, label, link, _) in &todo {
+                    let r = &seen[id];
+                    if let Some(up) = health.entry((id.clone(), link.clone())).or_default().see(r.is_ok()) {
+                        app.alert(label, up, if up { "Đã chạy lại" } else { r.as_ref().unwrap_or_else(|e| e) });
+                    }
+                }
+                let changed = { let mut now = app.links.lock().unwrap(); let c = *now != seen; *now = seen; c };
+                if changed { _ = app.bus.send(Event::All(app.links_msg())); }
+            }
+            drop(app);
+            let wait = if health.values().any(Health::unsure) { 2 } else { 15 };
+            if let Err(mpsc::RecvTimeoutError::Disconnected) = looks.recv_timeout(Duration::from_secs(wait)) { return; }
+            while looks.try_recv().is_ok() {}
+        }
+    });
 }
 
 // ---------- app ----------
@@ -250,8 +314,40 @@ impl App {
         json!({ "t": "devices", "list": list }).to_string()
     }
 
-    fn layout_msg(&self) -> String {
-        json!({ "t": "layout", "pages": *self.layout.lock().unwrap() }).to_string()
+    /// Devices only draw the buttons. What a button types or calls stays on the PC, since a link may carry a secret.
+    fn layout_msg(&self, pc: bool) -> String {
+        let mut pages = self.layout.lock().unwrap().clone();
+        if !pc {
+            for it in items_mut(&mut pages) {
+                let sends = it["send"].is_object();
+                if let Some(it) = it.as_object_mut() { for k in ["hotkey", "steps", "link", "send"] { it.shift_remove(k); } }
+                if sends { it["send"] = true.into(); }
+            }
+        }
+        json!({ "t": "layout", "pages": pages }).to_string()
+    }
+
+    fn links_msg(&self) -> String {
+        let list: serde_json::Map<_, _> = self.links.lock().unwrap().iter()
+            .map(|(id, r)| (id.clone(), json!({ "ok": r.is_ok(), "text": r.as_ref().unwrap_or_else(|e| e) }))).collect();
+        json!({ "t": "links", "list": list }).to_string()
+    }
+
+    fn alert(&self, name: &str, up: bool, text: &str) {
+        _ = self.bus.send(Event::All(json!({ "t": "notify", "kind": "alert", "up": up, "from": name, "subject": text }).to_string()));
+    }
+
+    /// Runs beside everything else; the answer goes to every deck, and the one that asked shows it.
+    fn send_link(self: &Arc<Self>, id: &str, item: &Value) -> Result<(), String> {
+        let (link, post) = action(item)?.ok_or("Nút này chưa có link để gửi lệnh")?;
+        let (app, id) = (self.clone(), id.to_owned());
+        thread::spawn(move || {
+            let r = link.send(post);
+            let msg = json!({ "t": "sent", "id": id, "ok": r.is_ok(), "text": r.unwrap_or_else(|e| e) });
+            _ = app.bus.send(Event::All(msg.to_string()));
+            _ = app.look.send(());
+        });
+        Ok(())
     }
 
     /// Changes the device list, saves it, and wakes every session so a removed device drops at once.
@@ -350,8 +446,21 @@ impl App {
         };
         self.tell_machine();
         let app = Arc::downgrade(self);
-        machine::watch(target, move |news| {
+        let (mut whole, mut parts) = (Health::default(), target.services.iter().map(|_| Health::default()).collect::<Vec<_>>());
+        machine::watch(target.clone(), move |news| {
             let Some(app) = app.upgrade() else { return false };
+            if app.machine.lock().unwrap().run != run { return false; }
+            if lan_ip().is_some() {
+                if let Some(up) = whole.see(news.load.is_ok()) {
+                    app.alert(target.at.host(), up, if up { "Đã kết nối lại" } else { "Mất kết nối" });
+                }
+                // When the whole computer is gone, one alert is enough.
+                if news.load.is_ok() || news.services.contains(&true) {
+                    for ((h, (name, _)), ok) in parts.iter_mut().zip(&target.services).zip(&news.services) {
+                        if let Some(up) = h.see(*ok) { app.alert(name, up, if up { "Đã chạy lại" } else { "Không trả lời" }); }
+                    }
+                }
+            }
             {
                 let mut m = app.machine.lock().unwrap();
                 if m.run != run { return false; }
@@ -386,6 +495,11 @@ impl App {
 
     /// Tries a link before it is added, away from the server's only thread, and answers the PC with `checked`.
     fn check(self: &Arc<Self>, kind: &str, link: &str) {
+        if kind == "link" {
+            let (app, parsed, link) = (self.clone(), Link::parse(link), link.to_owned());
+            thread::spawn(move || app.checked("link", &link, parsed.and_then(|l| l.watch())));
+            return;
+        }
         let place = if kind == "service" { self.target().and_then(|t| Place::service(link, &t.at)) } else { Place::machine(link) };
         let (app, kind, link) = (self.clone(), kind.to_owned(), link.to_owned());
         thread::spawn(move || {
@@ -529,6 +643,7 @@ impl App {
         match text("t") {
             "press" => {
                 let item = self.item(text("id"))?;
+                if item["type"] == "link" { return self.send_link(text("id"), &item); }
                 match steps::parse(&item)? {
                     Some(steps) => self.run_macro(text("id"), steps),
                     None => self.act(Self::command(&item, text("cmd"))?).await,
@@ -541,7 +656,8 @@ impl App {
             "layout" if pc => {
                 check_layout(&m["pages"]).and_then(|()| save(&self.dir.join("layout.json"), &m["pages"]))?;
                 *self.layout.lock().unwrap() = m["pages"].clone();
-                _ = self.bus.send(Event::All(self.layout_msg()));
+                _ = self.bus.send(Event::Layout);
+                _ = self.look.send(());
                 Ok(())
             }
             "autostart" if pc => {
@@ -694,11 +810,12 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
     let mut fresh = true;
     loop {
         if fresh {
-            say(sock, app.layout_msg()).await?;
+            say(sock, app.layout_msg(pc)).await?;
             let live = *app.live.lock().unwrap();
             say(sock, live_msg(live)).await?;
             say(sock, app.mail_msg()).await?;
             say(sock, app.machine_msg()).await?;
+            say(sock, app.links_msg()).await?;
             if pc {
                 say(sock, app.devices_msg()).await?;
                 say(sock, autostart_msg()).await?;
@@ -721,7 +838,7 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
                     say(sock, json!({ "t": "pong", "at": v["at"] }).to_string()).await?;
                 } else if let Err(msg) = app.handle(pc, &v).await {
                     say(sock, json!({ "t": "err", "msg": msg }).to_string()).await?;
-                    if v["t"] == "layout" { say(sock, app.layout_msg()).await?; }
+                    if v["t"] == "layout" { say(sock, app.layout_msg(pc)).await?; }
                 }
             }
             e = bus.recv() => {
@@ -730,6 +847,7 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
                 }
                 match e {
                     Ok(Event::All(t)) => say(sock, t).await?,
+                    Ok(Event::Layout) => say(sock, app.layout_msg(pc)).await?,
                     Ok(Event::Pc(t)) => if pc { say(sock, t).await? },
                     Err(broadcast::error::RecvError::Lagged(_)) => fresh = true,
                     Err(broadcast::error::RecvError::Closed) => return None,

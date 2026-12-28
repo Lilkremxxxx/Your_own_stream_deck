@@ -25,6 +25,8 @@ function open(host, origin = `http://${host}`) {
   const push = m => { const i = waiting.findIndex(w => m === null || w.t === m.t); if (i < 0) inbox.push(m); else waiting.splice(i, 1)[0].ok(m); };
   ws.onmessage = e => push(JSON.parse(e.data)); ws.onclose = () => { push(null); while (waiting.length) push(null); };
   ws.onerror = () => {};
+  // A silent device is dropped after 10 s, so ping like the real page does.
+  setInterval(() => ws.readyState === 1 && ws.send('{"t":"ping"}'), 2000).unref();
   return {
     ready: new Promise(ok => { ws.addEventListener('open', () => ok(true)); ws.addEventListener('close', () => ok(false)); }),
     send: m => ws.send(JSON.stringify(m)), close: () => ws.close(),
@@ -92,7 +94,8 @@ try {
   const now = (await pc1.next('layout')).pages, it = now.home.items[3], put = async steps => { it.steps = steps; pc1.send({ t: 'layout', pages: now }); };
   await put([{ do: 'run', v: 'cmd' }]); assert.match((await pc1.next('err')).msg, /bước/);
   await pc1.next('layout'); await put([{ do: 'wait', v: 30 }]);
-  assert.deepEqual((await deck.next('layout')).pages.home.items[3].steps, [{ do: 'wait', v: 30 }]);
+  assert.equal((await deck.next('layout')).pages.home.items[3].steps, undefined, 'what a macro types stays on the PC');
+  assert.deepEqual((await pc1.next('layout')).pages.home.items[3].steps, [{ do: 'wait', v: 30 }]);
   deck.send({ t: 'press', id: it.id }); deck.send({ t: 'press', id: it.id });
   assert.match((await deck.next('err')).msg, /dừng/);
   await put([{ do: 'app', v: 'no-such-app', name: 'Lạ' }]); await deck.next('layout');
@@ -141,7 +144,34 @@ try {
   assert.ok(!JSON.stringify(seen).includes('127.0.0.1'), 'devices never learn the address');
   glances.close(); glances.closeAllConnections();
   await until(deck, 'machine', m => m.state === 'offline' && m.cpu === null);
+  assert.equal((await until(deck, 'notify', m => m.kind === 'alert' && m.from === '127.0.0.1')).up, false, 'a lost computer raises an alert');
   assert.match((await until(pc3, 'target', m => m.why)).why, /Glances/);
+  // A link button: watched, warns after two failures in a row and once when it is back, and sends only what the PC set
+  let status = 200; const calls = [];
+  const site = createServer((q, r) => { if (q.url !== '/health') calls.push(`${q.method} ${q.url}`); r.writeHead(q.url === '/health' ? status : 204).end(); });
+  await new Promise(ok => site.listen(0, '127.0.0.1', ok));
+  const web = `http://127.0.0.1:${site.address().port}`;
+  assert.deepEqual([await check('link', `${web}/health`), await check('link', 'http://127.0.0.1:1/'), await check('link', 'ftp://x')], [true, false, false]);
+  const full = (await until(pc3, 'layout', m => m.pages)).pages;
+  full.home.items = full.home.items.filter(i => i.id !== 'lock');
+  const button = { id: 'site', type: 'link', label: 'Web', icon: 'browser', w: 1, h: 1, link: `${web}/health`, send: { link: `${web}/restart?key=SECRET`, method: 'POST' } };
+  full.home.items.push(button);
+  const layout = () => pc3.send({ t: 'layout', pages: full });
+  layout();
+  const sentDown = JSON.stringify(await until(deck, 'layout', m => m.pages.home.items.some(i => i.id === 'site')));
+  assert.ok(!/SECRET|127\.0\.0\.1|hotkey|Ctrl/.test(sentDown) && sentDown.includes('"send":true'), 'devices see neither links nor hotkeys');
+  await until(deck, 'links', m => m.list.site?.ok);
+  status = 502; layout();
+  await until(deck, 'links', m => m.list.site?.text === 'Lỗi 502');
+  assert.deepEqual(await until(deck, 'notify', m => m.kind === 'alert' && m.from === 'Web' && m.subject === 'Lỗi 502'), { t: 'notify', kind: 'alert', up: false, from: 'Web', subject: 'Lỗi 502' });
+  status = 200; layout();
+  assert.equal((await until(deck, 'notify', m => m.kind === 'alert' && m.from === 'Web')).up, true);
+  assert.deepEqual(calls, [], 'watching never sends');
+  deck.send({ t: 'press', id: 'site' });
+  assert.deepEqual(await deck.next('sent'), { t: 'sent', id: 'site', ok: true, text: 'Đã gửi' });
+  assert.deepEqual(calls, ['POST /restart?key=SECRET']);
+  button.send.method = 'DELETE'; layout(); assert.ok(await pc3.next('err'), 'only GET and POST');
+  button.send.method = 'POST'; site.close(); site.closeAllConnections();
   // A second account joins the same list; removing one leaves the other
   pc3.send({ t: 'gmail', user: 'work@example.com', pass: PASS });
   box = await until(deck, 'mail', m => m.unread === 6);
