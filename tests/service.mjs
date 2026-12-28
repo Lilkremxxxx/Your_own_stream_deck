@@ -82,6 +82,20 @@ try {
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token });
   assert.equal((await deck.next('layout')).pages.home.items[3].label, 'Đổi tên');
 
+  // Macros: only valid steps are stored; a second press stops one that is running
+  assert.equal((await fetch(`http://${LAN}/apps`)).status, 404, 'devices cannot list the apps');
+  const apps = await (await fetch(`http://${PC}/apps`)).json();
+  assert.ok(apps.length > 5 && apps.every(a => a.length === 2 && a[0] && a[1]));
+  const pc1 = open(PC); await pc1.ready;
+  const now = (await pc1.next('layout')).pages, it = now.home.items[3], put = async steps => { it.steps = steps; pc1.send({ t: 'layout', pages: now }); };
+  await put([{ do: 'run', v: 'cmd' }]); assert.match((await pc1.next('err')).msg, /bước/);
+  await pc1.next('layout'); await put([{ do: 'wait', v: 30 }]);
+  assert.deepEqual((await deck.next('layout')).pages.home.items[3].steps, [{ do: 'wait', v: 30 }]);
+  deck.send({ t: 'press', id: it.id }); deck.send({ t: 'press', id: it.id });
+  assert.match((await deck.next('err')).msg, /dừng/);
+  await put([{ do: 'app', v: 'no-such-app', name: 'Lạ' }]); await deck.next('layout');
+  deck.send({ t: 'press', id: it.id }); assert.match((await deck.next('err')).msg, /Không tìm thấy ứng dụng Lạ/);
+
   // Gmail: only the PC may connect it, a refusal stops, unread mail reaches the deck, and new mail raises a banner once
   const pc2 = open(PC); await pc2.ready;
   const until = async (who, t, ok) => { for (;;) { const m = await who.next(t); if (ok(m)) return m; } };

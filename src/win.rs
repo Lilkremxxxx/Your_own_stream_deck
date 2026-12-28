@@ -7,13 +7,13 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
     },
     Win32::{
-        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND},
+        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND, HWND, LPARAM},
         Security::Credentials::*,
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
-        System::{Com::*, Registry::*, Shutdown::LockWorkStation},
-        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        System::{Com::*, Registry::*, Shutdown::LockWorkStation, Threading::*},
+        UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
-    core::{HSTRING, PCWSTR, PWSTR, w},
+    core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -24,6 +24,7 @@ pub enum Cmd {
     ToggleMic,
     Volume(u8),
     Keys(Vec<u16>),
+    Text(String),
     Lock,
 }
 
@@ -84,6 +85,7 @@ impl Audio {
             Cmd::ToggleMic => self.toggle_mic(),
             Cmd::Volume(v) => self.set_volume(v).map_err(|e| e.message()),
             Cmd::Keys(keys) => press(&keys),
+            Cmd::Text(text) => type_text(&text),
             Cmd::Lock => unsafe { LockWorkStation() }.map_err(|e| e.message()),
         }
     }
@@ -297,6 +299,92 @@ pub fn hotkey(text: &str) -> Option<Cmd> {
     // Windows ignores a simulated Win + L.
     Some(if keys == [0x5B, 0x4C] { Cmd::Lock } else { Cmd::Keys(keys) })
 }
+
+/// Typed as characters, not keys, so the keyboard layout and Unikey do not change it.
+fn type_text(text: &str) -> Result<()> {
+    let key = |unit: u16, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    };
+    send(text.encode_utf16().flat_map(|u| [key(u, KEYEVENTF_UNICODE), key(u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect())
+}
+
+/// Everything in the Start menu, as (name, id).
+pub fn apps() -> Result<Vec<(String, String)>> {
+    let read = || unsafe {
+        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+        let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+        let text = |i: &IShellItem, form| {
+            let p = i.GetDisplayName(form)?;
+            let s = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0.cast()));
+            windows::core::Result::Ok(s)
+        };
+        let mut list = vec![];
+        loop {
+            let (mut one, mut got) = ([None], 0);
+            _ = items.Next(&mut one, Some(&mut got));
+            let [Some(i)] = one else { break };
+            list.push((text(&i, SIGDN_NORMALDISPLAY)?, text(&i, SIGDN_PARENTRELATIVEPARSING)?));
+        }
+        list.sort_by_key(|(name, _)| name.to_lowercase());
+        windows::core::Result::Ok(list)
+    };
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let list = read().map_err(|e| e.message());
+    if com.is_ok() { unsafe { CoUninitialize() }; }
+    list
+}
+
+/// Starts an app and waits for its window. One that is already open is left alone, so a game keeps the screen
+/// and a second "record" press does not start OBS twice.
+pub fn open_app(app: &str, name: &str) -> Result<()> {
+    if !apps()?.iter().any(|(_, id)| id == app) {
+        return Err(format!("Không tìm thấy ứng dụng {name}"));
+    }
+    // shortcut: only ids that end in .exe can be matched to a window; others (Store apps) are always started, and
+    // "opened" means the window in front changed. Read each window's AppUserModelID if that proves too loose.
+    let exe = app.rsplit('\\').next().filter(|f| f.to_lowercase().ends_with(".exe"));
+    if exe.is_some_and(has_window) { return Ok(()); }
+    let front = || unsafe { GetForegroundWindow() };
+    let before = front();
+    let target = HSTRING::from(format!("shell:AppsFolder\\{app}"));
+    if unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) }.0 as usize <= 32 {
+        return Err(format!("Windows không mở được {name}"));
+    }
+    for _ in 0..150 {
+        thread::sleep(Duration::from_millis(200));
+        if exe.map_or_else(|| front() != before && !front().is_invalid(), has_window) {
+            thread::sleep(Duration::from_secs(1)); // let it finish loading its hotkeys
+            return Ok(());
+        }
+    }
+    Err(format!("{name} chưa mở xong sau 30 giây"))
+}
+
+fn has_window(exe: &str) -> bool {
+    unsafe extern "system" fn look(w: HWND, find: LPARAM) -> BOOL {
+        let (exe, found) = unsafe { &mut *(find.0 as *mut (String, bool)) };
+        unsafe {
+            if IsWindowVisible(w).as_bool() && GetWindowTextLengthW(w) > 0 {
+                let mut pid = 0;
+                GetWindowThreadProcessId(w, Some(&mut pid));
+                if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                    let (mut path, mut len) = ([0u16; 1024], 1024);
+                    let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok();
+                    _ = CloseHandle(p);
+                    *found |= ok && String::from_utf16_lossy(&path[..len as usize]).to_lowercase().ends_with(exe.as_str());
+                }
+            }
+        }
+        (!*found).into()
+    }
+    let mut find = (format!("\\{}", exe.to_lowercase()), false);
+    _ = unsafe { EnumWindows(Some(look), LPARAM(&raw mut find as isize)) };
+    find.1
+}
+
+pub const WIN: u16 = 0x5B;
 
 fn vk(name: &str) -> Option<u16> {
     if let [c @ (b'A'..=b'Z' | b'0'..=b'9')] = name.as_bytes() {

@@ -1,6 +1,7 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod mail;
+mod steps;
 mod ui;
 mod win;
 
@@ -50,6 +51,7 @@ struct App {
     pair: Mutex<Option<(String, Instant)>>,
     live: Mutex<win::State>,
     gmail: Mutex<Gmail>,
+    running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
 }
@@ -109,7 +111,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         let weak = weak.clone();
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
-            lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(),
+            lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
             gmail: Mutex::new(Gmail { state: "off", ..Gmail::default() }),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
@@ -196,6 +198,7 @@ fn check_layout(v: &Value) -> Result<(), String> {
                 return Err(bad());
             }
             let hotkey = it["hotkey"].as_str().unwrap_or_default();
+            steps::parse(it)?;
             if !hotkey.is_empty() && win::hotkey(hotkey).is_none() {
                 return Err(format!("Không hỗ trợ phím tắt {hotkey}"));
             }
@@ -263,11 +266,15 @@ impl App {
     }
 
     /// Devices send a button id, never keys: what a button does is decided here.
-    fn command(&self, id: &str, cmd: &str) -> Result<win::Cmd, String> {
+    fn item(&self, id: &str) -> Result<Value, String> {
         let layout = self.layout.lock().unwrap();
         let item = layout.as_object().into_iter().flat_map(|p| p.values())
             .filter_map(|p| p["items"].as_array()).flatten()
             .find(|i| i["id"] == id).ok_or("Nút này không còn nữa")?;
+        Ok(item.clone())
+    }
+
+    fn command(item: &Value, cmd: &str) -> Result<win::Cmd, String> {
         match item["type"].as_str() {
             Some("mic") => Ok(win::Cmd::ToggleMic),
             Some("media") => win::media(cmd).ok_or("Lệnh nhạc không hợp lệ".into()),
@@ -357,6 +364,33 @@ impl App {
         Ok(())
     }
 
+    /// Runs beside everything else, so the mic button still answers while a macro waits.
+    fn run_macro(self: &Arc<Self>, id: &str, steps: Vec<steps::Step>) -> Result<(), String> {
+        if steps.is_empty() { return Err("Macro này chưa có bước nào".into()); }
+        let mut running = self.running.lock().unwrap();
+        if let Some((old, task)) = running.take() && !task.is_finished() {
+            task.abort();
+            if old == id { return Err("Đã dừng macro".into()); }
+        }
+        let app = self.clone();
+        *running = Some((id.into(), tokio::spawn(async move {
+            for step in steps {
+                let done = match step {
+                    steps::Step::Do(cmd) => app.act(cmd).await,
+                    steps::Step::Wait(t) => { sleep(t).await; Ok(()) }
+                    steps::Step::Open { app, name } => tokio::task::spawn_blocking(move || win::open_app(&app, &name)).await
+                        .unwrap_or_else(|_| Err("Bước mở ứng dụng bị lỗi".into())),
+                };
+                if let Err(msg) = done {
+                    _ = app.bus.send(Event::All(json!({ "t": "err", "msg": format!("Macro dừng: {msg}") }).to_string()));
+                    return;
+                }
+                sleep(Duration::from_millis(120)).await; // apps drop keys that come back to back
+            }
+        })));
+        Ok(())
+    }
+
     async fn act(&self, cmd: win::Cmd) -> Result<(), String> {
         let (tx, rx) = oneshot::channel();
         let stopped = || "Phần điều khiển Windows đã dừng, hãy mở lại Deck".to_owned();
@@ -367,7 +401,13 @@ impl App {
     async fn handle(self: &Arc<Self>, pc: bool, m: &Value) -> Result<(), String> {
         let text = |k: &str| m[k].as_str().unwrap_or_default();
         match text("t") {
-            "press" => self.act(self.command(text("id"), text("cmd"))?).await,
+            "press" => {
+                let item = self.item(text("id"))?;
+                match steps::parse(&item)? {
+                    Some(steps) => self.run_macro(text("id"), steps),
+                    None => self.act(Self::command(&item, text("cmd"))?).await,
+                }
+            }
             "vol" => {
                 let v = m["v"].as_u64().filter(|v| *v <= 100).ok_or("Âm lượng không hợp lệ")?;
                 self.act(win::Cmd::Volume(v as u8)).await
@@ -409,7 +449,8 @@ fn router(ctx: Ctx) -> Router {
         r = r.route("/pc.html", get(|| page(include_str!("../web/pc.html"))))
             .route("/default.json", get(|| file("application/json", DEFAULT_LAYOUT)))
             .route("/pair-code", post(pair_code))
-            .route("/show", post(show));
+            .route("/show", post(show))
+            .route("/apps", get(apps));
     }
     r.layer(middleware::from_fn_with_state(ctx.clone(), guard)).with_state(ctx)
 }
@@ -433,6 +474,13 @@ fn from_us(h: &HeaderMap, hosts: &[String]) -> bool {
     let get = |k| h.get(k).map(|v| v.to_str().unwrap_or("?"));
     let Some(host) = get(header::HOST) else { return false };
     hosts.iter().any(|x| x == host) && get(header::ORIGIN).is_none_or(|o| o.strip_prefix("http://") == Some(host))
+}
+
+async fn apps() -> Response {
+    match tokio::task::spawn_blocking(win::apps).await {
+        Ok(Ok(list)) => Json(list).into_response(),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "Không đọc được danh sách ứng dụng").into_response(),
+    }
 }
 
 async fn show(State(ctx): State<Ctx>) -> StatusCode {

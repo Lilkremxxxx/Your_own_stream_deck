@@ -43,12 +43,39 @@ let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
 const shape = () => phone ? 'p' : 'l';
 
 const LIB = [
-  ['key', 'Phím tắt', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
+  ['key', 'Phím tắt, macro', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
   ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
   ['mini', 'Theo dõi Mini PC', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
 ];
 // Windows keeps these for itself, so they cannot be recorded by pressing them.
 const RESERVED = ['Alt + Tab', 'Win + Tab', 'Win + D', 'Win + L', 'Win + Shift + S', 'Alt + F4'];
+const STEP_NAME = { key: 'Nhấn phím', text: 'Gõ chữ', wait: 'Chờ (giây)', app: 'Mở ứng dụng' };
+let apps; // the Start menu, read once when a macro is first edited
+async function loadApps() {
+  if (apps) return;
+  apps = [];
+  apps = await fetch('/apps').then(r => r.ok ? r.json() : []).catch(() => []);
+  if (!apps.length) { apps = undefined; toast('Không đọc được danh sách ứng dụng'); } else if (current()?.steps) drawPanel();
+}
+function stepRow(s, i) {
+  const name = `aria-label="Bước ${i + 1}: ${STEP_NAME[s.do]}"`;
+  const field = { key: `<input readonly data-step="${i}" ${name} value="${esc(s.v)}">`, text: `<input data-step="${i}" ${name} maxlength="500" placeholder="Chữ cần gõ" value="${esc(s.v)}">`,
+    wait: `<input data-step="${i}" ${name} type="number" min="0" max="60" step="0.1" value="${esc(s.v)}">`, app: `<b>${esc(s.name)}</b>` }[s.do];
+  return `<li><small>${STEP_NAME[s.do]}</small>${field}<button class="btn" data-up="${i}" aria-label="Đưa bước ${i + 1} lên" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-drop="${i}" aria-label="Xóa bước ${i + 1}">×</button></li>`;
+}
+function keyPanel(it) {
+  const chips = keys => `<div class="keys">${keys.map(k => `<button class="btn" data-key="${k}">${k}</button>`).join('')}</div>`;
+  const mode = `<div class="field"><div class="seg"><button data-mode="one" aria-pressed="${!it.steps}">Một phím tắt</button><button data-mode="many" aria-pressed="${!!it.steps}">Macro nhiều bước</button></div></div>`;
+  if (!it.steps) return `${mode}<label class="field"><span>Phím tắt (bấm vào rồi nhấn tổ hợp phím)</span><input id="fKey" readonly value="${esc(it.hotkey || '')}" placeholder="Chưa gán"></label>
+      <div class="field"><span>Phím của Windows (chọn sẵn)</span>${chips(RESERVED)}</div>`;
+  loadApps();
+  return `${mode}<ol class="steps">${it.steps.map(stepRow).join('')}</ol>
+      <div class="field"><span>Thêm bước</span><div class="keys"><button class="btn" data-new="key">Nhấn phím</button><button class="btn" data-new="text">Gõ chữ</button><button class="btn" data-new="wait">Chờ</button></div></div>
+      <div class="field"><select id="fApp" aria-label="Thêm bước mở ứng dụng"><option value="">${apps?.length ? 'Mở ứng dụng...' : 'Đang đọc danh sách ứng dụng'}</option>${(apps || []).map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></div>
+      <div class="field"><span>Thêm phím của Windows</span>${chips(['Win', 'Enter', ...RESERVED])}</div>
+      <p class="note">Ứng dụng đang mở sẵn thì Deck bỏ qua bước mở, không kéo nó lên trước. Bấm nút lần nữa khi macro đang chạy để dừng.</p>
+      <div class="field"><button class="btn wide" data-try>Chạy thử</button></div>`;
+}
 const current = () => pages[page].items.find(i => i.id === sel);
 let toastTimer;
 function toast(text) {
@@ -92,8 +119,7 @@ function drawPanel() {
   const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'] }[it.type];
   panel.innerHTML = `<h2>Chỉnh nút</h2>
     ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>Tên</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
-    ${it.type === 'key' ? `<label class="field"><span>Phím tắt (bấm vào rồi nhấn tổ hợp phím)</span><input id="fKey" readonly value="${esc(it.hotkey || '')}" placeholder="Chưa gán"></label>
-      <div class="field"><span>Phím của Windows (chọn sẵn)</span><div class="keys">${RESERVED.map(k => `<button class="btn" data-key="${k}">${k}</button>`).join('')}</div></div>
+    ${it.type === 'key' ? `${keyPanel(it)}
       <div class="field"><span>Biểu tượng</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
       <div class="field"><span>Màu</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
     ${sizes ? `<div class="field"><span>Kích thước</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
@@ -116,11 +142,21 @@ function dropPage(id) {
   for (const i of pages[id]?.items || []) if (i.type === 'folder') dropPage(i.page);
   delete pages[id];
 }
+function addStep(it, step) {
+  if (it.steps.length >= 20) return toast('Macro chỉ được tối đa 20 bước');
+  change(() => { it.steps.push(step); });
+}
 panel.onclick = e => {
   const b = e.target.closest('button'), it = current();
   if (!b || !it) return;
   const d = b.dataset;
   if (d.icon) change(() => { it.icon = d.icon; });
+  else if (d.mode === 'many' && !it.steps) change(() => { it.steps = it.hotkey ? [{ do: 'key', v: it.hotkey }] : []; });
+  else if (d.mode === 'one' && it.steps) change(() => { delete it.steps; });
+  else if (d.new || (d.key && it.steps)) addStep(it, d.key ? { do: 'key', v: d.key } : { do: d.new, v: { key: 'Enter', text: '', wait: 1 }[d.new] });
+  else if (d.up) change(() => { it.steps.splice(d.up - 1, 0, it.steps.splice(d.up, 1)[0]); });
+  else if (d.drop) change(() => { it.steps.splice(d.drop, 1); });
+  else if ('try' in d) send({ t: 'press', id: it.id });
   else if (d.key) change(() => { it.hotkey = d.key; });
   else if (d.color) change(() => { it.color = d.color; });
   else if (d.size) change(() => { [it.w, it.h] = d.size.split('x').map(Number); }, true, { l: { id: sel, at: it.l }, p: { id: sel, at: it.p } });
@@ -131,16 +167,20 @@ panel.onclick = e => {
   });
 };
 panel.addEventListener('change', e => {
-  const it = current(), v = e.target.value.trim();
+  const it = current(), v = e.target.value.trim(), s = it?.steps?.[e.target.dataset.step];
+  if (e.target.id === 'fApp' && v) return addStep(it, { do: 'app', name: apps[v][0], v: apps[v][1] });
+  if (s?.do === 'text') return change(() => { s.v = e.target.value; }, false);
+  if (s?.do === 'wait') return change(() => { s.v = Math.min(60, Math.max(0, +v || 0)); });
   if (e.target.id === 'fName' && v) change(() => { it.label = v; if (it.type === 'folder') pages[it.page].name = v; }, false);
 });
 panel.addEventListener('keydown', e => {
-  if (e.target.id !== 'fKey' || e.key === 'Tab') return;
+  const step = current()?.steps?.[e.target.dataset.step];
+  if ((e.target.id !== 'fKey' && step?.do !== 'key') || e.key === 'Tab') return;
   e.preventDefault();
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
   const k = e.code.replace(/^(Key|Digit)/, '');
   const combo = [e.ctrlKey && 'Ctrl', e.metaKey && 'Win', e.altKey && 'Alt', e.shiftKey && 'Shift', k].filter(Boolean).join(' + ');
-  change(() => { current().hotkey = combo; }, false);
+  change(() => { if (step) step.v = combo; else current().hotkey = combo; }, false);
   e.target.value = combo;
 });
 

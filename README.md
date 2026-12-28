@@ -40,6 +40,15 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
 
+## Macro
+
+Chọn một nút phím tắt, đổi sang **Macro nhiều bước**, rồi thêm bước: nhấn phím, gõ chữ, chờ, mở ứng dụng. Ví dụ quay màn hình bằng OBS:
+
+1. Trong OBS → Settings → Hotkeys, gán cùng một phím, ví dụ Ctrl + Alt + R, cho cả **Start Recording** và **Stop Recording**.
+2. Trong Deck: **Mở ứng dụng** OBS Studio, rồi **Nhấn phím** Ctrl + Alt + R. Deck tự chờ OBS hiện cửa sổ.
+
+Bấm nút lần đầu là mở OBS và quay, bấm lần nữa là dừng quay.
+
 ## Giới hạn hiện tại
 
 - Nút mic tắt mọi micro của Windows, nên mọi app đều mất mic cùng lúc.
