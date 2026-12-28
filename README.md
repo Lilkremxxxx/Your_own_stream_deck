@@ -118,3 +118,7 @@ Cần [rustup](https://rustup.rs), PowerShell 7 và Node.js (chỉ để kiểm 
 node web/deck.test.mjs
 ./build.ps1 build; node tests/service.mjs
 ```
+
+## Giấy phép
+
+[MIT](LICENSE).
