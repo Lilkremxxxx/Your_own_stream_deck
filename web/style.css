@@ -162,10 +162,13 @@ dialog article p, dialog article time { color: var(--dim); }
 .back::before { content: "‹"; margin-right: 7px; font-size: 20px; line-height: 1; }
 .pc aside .back + h2 { margin-top: 18px; font-size: 18px; }
 .pc #mServices > h2 { margin-top: 24px; }
+.acts { margin: 10px 0; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.acts li { color: var(--dim); overflow-wrap: anywhere; }
+.acts b { color: var(--ink); }
 .pc aside [hidden] { display: none; }
 .pc details { margin-top: 18px; }
 .pc summary { cursor: pointer; color: var(--dim); font-weight: 600; }
-.pc details .note, .pc form .note:not(:empty) { margin-top: 10px; }
+.pc details .note, .pc form .note:not(:empty), .pc .btn.wide + .note:not(:empty) { margin-top: 10px; }
 .note.good { color: #7fe3b0; }
 .split { grid-area: 2 / 2; justify-self: start; width: 12px; margin-left: -6px; z-index: 3; cursor: col-resize; touch-action: none; }
 .split::after { content: ""; display: block; width: 2px; height: 100%; margin: 0 auto; background: var(--line); }

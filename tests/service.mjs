@@ -70,7 +70,7 @@ try {
   deck.send({ t: 'layout', pages }); assert.ok(await deck.next('err'), 'devices cannot edit the layout');
   assert.ok(await deck.next('layout'), 'a refused edit gets the real layout back');
   deck.send({ t: 'autostart', on: true }); assert.ok(await deck.next('err'), 'devices cannot change startup');
-  for (const t of ['check', 'machine', 'machine_off', 'service', 'service_off']) { deck.send({ t, kind: 'machine', link: '127.0.0.1:1', id: 'pc' }); assert.ok(await deck.next('err'), `devices cannot ${t}`); }
+  for (const t of ['check', 'machine', 'machine_off', 'service', 'service_off', 'import']) { deck.send({ t, kind: 'machine', link: '127.0.0.1:1', id: 'pc' }); assert.ok(await deck.next('err'), `devices cannot ${t}`); }
   deck.send({ t: 'revoke', id: 'x' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'missing' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'fgame' }); assert.ok(await deck.next('err'));
@@ -199,6 +199,22 @@ try {
   deck.send({ t: 'press', id: 'site' });
   assert.deepEqual(await deck.next('sent'), { t: 'sent', id: 'site', ok: true, text: 'Đã gửi' });
   assert.deepEqual(calls, ['POST /restart?key=SECRET']);
+  // Layout files: a full copy, one for others, and back in
+  assert.equal((await fetch(`http://${LAN}/export`)).status, 404, 'devices cannot take the whole layout');
+  const take = async q => { const r = await fetch(`http://${PC}/export${q}`); assert.match(r.headers.get('content-disposition'), /^attachment; filename=deck-/); return r.json(); };
+  const backup = await take(''), shared = await take('?share');
+  assert.ok(JSON.stringify(backup).includes('SECRET') && !/SECRET|127\.0\.0\.1/.test(JSON.stringify(shared)), 'the copy for others has no links');
+  assert.ok(JSON.stringify(shared).includes('mygame.exe') && JSON.stringify(shared).includes('hotkey'));
+  const fits = async file => { pc3.send({ t: 'check', kind: 'layout', file }); return (await until(pc3, 'checked', m => m.kind === 'layout')).ok; };
+  assert.deepEqual([await fits(backup), await fits(shared), await fits(backup.pages), await fits(null)], [true, true, false, false]);
+  const evil = structuredClone(backup); evil.pages.home.items[0].type = 'constructor';
+  pc3.send({ t: 'import', file: evil, links: true }); assert.ok(await pc3.next('err'), 'a file no deck can draw is refused');
+  assert.deepEqual(await take(''), backup, 'and changes nothing');
+  pc3.send({ t: 'import', file: backup }); await until(deck, 'links', m => !m.list.site);
+  assert.ok(!JSON.stringify(await take('')).includes('SECRET'), 'links are dropped unless asked for');
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'layout-old.json'))), backup, 'the layout it replaced is kept');
+  pc3.send({ t: 'import', file: backup, links: true }); await until(deck, 'links', m => m.list.site?.ok);
+  assert.deepEqual(await take(''), backup, 'a backup comes back whole');
   button.send.method = 'DELETE'; layout(); assert.ok(await pc3.next('err'), 'only GET and POST');
   button.send.method = 'POST'; site.close(); site.closeAllConnections();
   // A second account joins the same list; removing one leaves the other

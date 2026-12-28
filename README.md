@@ -75,6 +75,16 @@ Tạo một folder, bấm vào nó rồi chọn ứng dụng ở **Tự mở tra
 
 Danh sách ứng dụng chỉ nằm trên PC, thiết bị chỉ biết cần mở trang nào. Ứng dụng tải từ Microsoft Store có thể không hiện trong danh sách.
 
+## Sao lưu và chia sẻ bố cục
+
+Mở mục **Bố cục** trong cửa sổ Deck:
+
+- **Sao lưu ra file** giữ đủ mọi nút, kể cả link và chữ trong macro. Link có thể chứa mã bí mật, nên đừng gửi file này cho người khác. File không gồm tài khoản Gmail và danh sách máy theo dõi.
+- **Xuất để chia sẻ** giữ phím tắt, tên nút và tên ứng dụng; bỏ link, chữ gõ trong macro và máy theo dõi.
+- **Chọn file** để nhập. Deck kiểm tra file, liệt kê từng macro và link, rồi bạn mới bấm thay. Macro có thể gõ lệnh vào máy bạn, nên chỉ nhập file của người bạn tin. Link bị bỏ trừ khi bạn tích **Giữ link**.
+
+Bố cục cũ lấy lại được bằng **Hoàn tác**. Nếu đã đóng cửa sổ, nhập lại file `%APPDATA%\Deck\layout-old.json`.
+
 ## Macro
 
 Chọn một nút phím tắt, đổi sang **Macro nhiều bước**, rồi thêm bước: nhấn phím, gõ chữ, chờ, mở ứng dụng. Ví dụ quay màn hình bằng OBS:

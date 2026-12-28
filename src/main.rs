@@ -23,7 +23,7 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Request, State, WebSocketUpgrade, ws::{Message, WebSocket}},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{Uri, HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -236,6 +236,56 @@ fn check_layout(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- layout files ----------
+
+fn layout_file(pages: &Value) -> Value { json!({ "deck": 1, "pages": pages }) }
+
+fn drop_links(pages: &mut Value) {
+    for it in items_mut(pages) {
+        if let Some(it) = it.as_object_mut() { for k in ["link", "send"] { it.shift_remove(k); } }
+    }
+}
+
+/// A copy to hand to others: hotkeys and followed programs stay; links, typed text, computers and home folders do not.
+fn shareable(pages: &Value) -> Value {
+    let mut pages = pages.clone();
+    drop_links(&mut pages);
+    for it in items_mut(&mut pages) {
+        if it["machine"].is_string() && it["machine"] != machine::HERE { it["machine"] = "".into(); }
+        let Some(steps) = it["steps"].as_array_mut() else { continue };
+        steps.retain(|s| s["do"] != "app" || !s["v"].as_str().unwrap_or("").to_lowercase().contains("\\users\\"));
+        for s in steps { if s["do"] == "text" { s["v"] = "".into(); } }
+    }
+    pages
+}
+
+/// Stricter than `check_layout`, because the file may come from a stranger: whatever passes can be drawn on every deck,
+/// and its folders form a tree. The saved layout is not held to this, or an update could throw a user's own away.
+fn check_file(file: &Value) -> Result<(), String> {
+    let bad = || "File này không phải bố cục Deck, hoặc đã hỏng".to_owned();
+    if file["deck"] != 1 { return Err(bad()); }
+    check_layout(&file["pages"])?;
+    let pages = file["pages"].as_object().filter(|p| p.len() <= 50).ok_or_else(bad)?;
+    let short = |v: &Value| v.as_str().is_some_and(|s| s.chars().count() <= 60);
+    let cell = |v: &Value| v.is_null() || v.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(|n| n.as_u64().is_some_and(|n| n < 6)));
+    let (mut ids, mut todo, mut seen) = (HashSet::new(), vec!["home"], HashSet::from(["home"]));
+    while let Some(id) = todo.pop() {
+        let page = pages.get(id).filter(|p| short(&p["name"])).ok_or_else(bad)?;
+        let mut cells = 0;
+        for it in page["items"].as_array().ok_or_else(bad)? {
+            let known = matches!(it["type"].as_str(), Some("key" | "mic" | "vol" | "media" | "mini" | "mail" | "link" | "folder"));
+            if !(known && short(&it["label"]) && short(&it["id"]) && cell(&it["l"]) && cell(&it["p"]) && ids.insert(&it["id"])) { return Err(bad()); }
+            cells += it["w"].as_u64().unwrap_or(9) * it["h"].as_u64().unwrap_or(9);
+            if it["type"] == "folder" {
+                let to = it["page"].as_str().filter(|p| seen.insert(p)).ok_or_else(bad)?;
+                todo.push(to);
+            }
+        }
+        if cells > 24 { return Err(bad()); }
+    }
+    if seen.len() == pages.len() { Ok(()) } else { Err(bad()) }
+}
+
 /// The link a button keeps an eye on.
 fn watched(it: &Value) -> Result<Option<Link>, String> {
     it["link"].as_str().filter(|_| it["type"] == "link").map(Link::parse).transpose()
@@ -377,6 +427,14 @@ impl App {
             }
         }
         json!({ "t": "layout", "pages": pages }).to_string()
+    }
+
+    fn set_layout(&self, pages: Value) -> Result<(), String> {
+        save(&self.dir.join("layout.json"), &pages)?;
+        *self.layout.lock().unwrap() = pages;
+        _ = self.bus.send(Event::Layout);
+        _ = self.look.send(());
+        Ok(())
     }
 
     fn auto_msg(&self) -> String { json!({ "t": "auto", "page": *self.auto.lock().unwrap() }).to_string() }
@@ -737,11 +795,16 @@ impl App {
                 self.act(win::Cmd::Volume(v as u8)).await
             }
             "layout" if pc => {
-                check_layout(&m["pages"]).and_then(|()| save(&self.dir.join("layout.json"), &m["pages"]))?;
-                *self.layout.lock().unwrap() = m["pages"].clone();
-                _ = self.bus.send(Event::Layout);
-                _ = self.look.send(());
-                Ok(())
+                check_layout(&m["pages"])?;
+                self.set_layout(m["pages"].clone())
+            }
+            "import" if pc => {
+                check_file(&m["file"])?;
+                let mut pages = m["file"]["pages"].clone();
+                if m["links"] != true { drop_links(&mut pages); }
+                // "Undo" in the window forgets when it closes, so the layout being replaced is kept in a file too.
+                save(&self.dir.join("layout-old.json"), &layout_file(&self.layout.lock().unwrap()))?;
+                self.set_layout(pages)
             }
             "autostart" if pc => {
                 win::set_autostart(m["on"] == true)?;
@@ -750,6 +813,7 @@ impl App {
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
+            "check" if pc && text("kind") == "layout" => { self.checked("layout", "", check_file(&m["file"]).map(|()| String::new())); Ok(()) }
             "check" if pc => { self.check(text("kind"), text("link"), text("id")); Ok(()) }
             "machine" if pc => self.add_machine(text("link"), text("name")),
             "machine_off" if pc => self.remove_machine(text("id")),
@@ -782,6 +846,7 @@ fn router(ctx: Ctx) -> Router {
             .route("/pair-code", post(pair_code))
             .route("/show", post(show))
             .route("/apps", get(apps))
+            .route("/export", get(export))
             .route("/windows", get(|| async { Json(win::open_programs()) }));
     }
     r.layer(middleware::from_fn_with_state(ctx.clone(), guard)).with_state(ctx)
@@ -806,6 +871,16 @@ fn from_us(h: &HeaderMap, hosts: &[String]) -> bool {
     let get = |k| h.get(k).map(|v| v.to_str().unwrap_or("?"));
     let Some(host) = get(header::HOST) else { return false };
     hosts.iter().any(|x| x == host) && get(header::ORIGIN).is_none_or(|o| o.strip_prefix("http://") == Some(host))
+}
+
+/// `/export` is the whole layout, `/export?share` the copy for others. A real download, because the window only lets
+/// pages of Deck itself load.
+async fn export(State(ctx): State<Ctx>, uri: Uri) -> Response {
+    let share = uri.query() == Some("share");
+    let pages = ctx.app.layout.lock().unwrap().clone();
+    let file = layout_file(&if share { shareable(&pages) } else { pages });
+    let name = if share { "attachment; filename=deck-chia-se.json" } else { "attachment; filename=deck-sao-luu.json" };
+    ([(header::CONTENT_DISPOSITION, name), (header::CACHE_CONTROL, "no-store")], Json(file)).into_response()
 }
 
 async fn apps() -> Response {
@@ -959,6 +1034,36 @@ mod tests {
         bad["home"]["items"][0]["w"] = 9.into();
         assert!(check_layout(&bad).is_err());
         assert!(check_layout(&json!({})).is_err());
+    }
+
+    #[test]
+    fn layout_files() {
+        let good: Value = serde_json::from_str(DEFAULT_LAYOUT).unwrap();
+        let ok = |p: &Value| check_file(&layout_file(p));
+        assert_eq!(ok(&good), Ok(()));
+        assert!(check_file(&good).is_err() && check_file(&json!([])).is_err());
+        let folder = good["home"]["items"].as_array().unwrap().iter().position(|i| i["type"] == "folder").unwrap();
+        let to = good["home"]["items"][folder]["page"].clone();
+        let with = |f: &dyn Fn(&mut Value)| { let mut p = good.clone(); f(&mut p); p };
+        for (why, p) in [
+            ("a type no deck can draw", with(&|p| p["home"]["items"][0]["type"] = "constructor".into())),
+            ("two buttons with one id", with(&|p| p["home"]["items"][0]["id"] = p["home"]["items"][1]["id"].clone())),
+            ("a folder to nowhere", with(&|p| p["home"]["items"][folder]["page"] = "gone".into())),
+            ("a folder to home", with(&|p| p["home"]["items"][folder]["page"] = "home".into())),
+            ("a loop beside the tree", with(&|p| p["x"] = json!({ "name": "x", "items": [{ "id": "y", "type": "folder", "label": "", "w": 1, "h": 1, "page": "x" }] }))),
+            ("two folders to one page", with(&|p| p[to.as_str().unwrap()]["items"][0] = json!({ "id": "y", "type": "folder", "label": "", "w": 1, "h": 1, "page": to }))),
+            ("a page that overflows", with(&|p| for i in p["home"]["items"].as_array_mut().unwrap() { i["w"] = 2.into(); i["h"] = 2.into(); })),
+            ("a cell outside the grid", with(&|p| p["home"]["items"][0]["l"] = json!([0, 99]))),
+        ] { assert!(ok(&p).is_err(), "{why}"); }
+
+        let mine = with(&|p| {
+            p["home"]["items"][0] = json!({ "id": "a", "type": "link", "label": "Web", "w": 1, "h": 1, "link": "http://SECRET/", "send": { "link": "http://SECRET/", "method": "POST" } });
+            p["home"]["items"][1] = json!({ "id": "b", "type": "mini", "label": "Mini", "w": 1, "h": 1, "machine": "SECRET" });
+            p["home"]["items"][2] = json!({ "id": "c", "type": "key", "label": "Go", "w": 1, "h": 1, "steps": [{ "do": "key", "v": "Ctrl + F1" }, { "do": "text", "v": "SECRET" }, { "do": "app", "name": "X", "v": "C:\\Users\\SECRET\\x.exe" }] });
+        });
+        let shared = shareable(&mine);
+        assert!(!shared.to_string().contains("SECRET") && shared.to_string().contains("Ctrl + F1"), "{shared}");
+        assert_eq!(ok(&shared), Ok(()), "what is shared can be opened");
     }
 
     #[test]

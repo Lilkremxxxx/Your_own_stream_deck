@@ -74,6 +74,22 @@
       </form>
       <button class="btn danger" id="bOff">Bỏ máy này</button>
     </section>
+    <section data-sub="layout" hidden>
+      <button class="btn back">Quay lại</button>
+      <h2>Bố cục</h2>
+      <a class="btn wide" href="/export" download>Sao lưu ra file</a>
+      <a class="btn wide" href="/export?share" download>Xuất để chia sẻ</a>
+      <p class="note">Bản chia sẻ giữ phím tắt và tên ứng dụng, bỏ link và chữ gõ trong macro. Bản sao lưu giữ hết, đừng gửi cho người khác.</p>
+      <h2>Nhập từ file</h2>
+      <input type="file" id="iFile" accept=".json" hidden>
+      <button class="btn wide" id="iPick">Chọn file</button>
+      <p class="note" id="iNote" role="status"></p>
+      <div id="iMore" hidden>
+        <ul class="acts" id="iActs"></ul>
+        <label class="check" id="iKeep"><input type="checkbox" id="iLinks"> Giữ link (chỉ khi file là của bạn)</label>
+        <button class="btn wide go" id="iGo">Thay bố cục hiện tại</button>
+      </div>
+    </section>
   </aside>
   <div class="split" id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="side" aria-label="Độ rộng thanh bên" title="Kéo để đổi độ rộng, bấm đúp để về mặc định"></div>
   <section class="stage">
@@ -372,6 +388,7 @@ function checker(form, kind, add) {
 const checked = {
   machine: checker($('mForm'), 'machine', link => send({ t: 'machine', link, name: $('mName').value })),
   service: checker($('sForm'), 'service', link => send({ t: 'service', id: box, link, name: $('sName').value })),
+  layout: m => showFile(m),
   gmail(m) { say($('gmail'), m.text, m.ok); if (m.ok) $('gUser').value = ''; },
 };
 let targets = [];
@@ -410,6 +427,37 @@ $('mList').onclick = e => { const b = e.target.closest('button'); if (b) { box =
 $('bOff').onclick = () => send({ t: 'machine_off', id: box });
 onRow('sNow', link => send({ t: 'service_off', id: box, link }));
 
+// A layout file: the PC checks it, then everything in it that can act is shown before it replaces anything.
+let file;
+const note = (text, ok) => { $('iNote').textContent = text; $('iNote').classList.toggle('warn', ok === false); };
+$('iPick').onclick = () => $('iFile').click();
+$('iFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('iMore').hidden = true; file = null;
+  try { if (f.size < 1e6) file = JSON.parse(await f.text()); } catch { /* reported below */ }
+  e.target.value = ''; // so the same file can be picked again
+  if (!file) return note('File này không phải bố cục Deck, hoặc đã hỏng', false);
+  note(send({ t: 'check', kind: 'layout', file }) ? 'Đang kiểm tra' : 'Mất kết nối với Deck');
+};
+function showFile(m) {
+  if (!m.ok) return note(m.text, false);
+  const all = Object.values(file.pages), items = all.flatMap(p => p.items), macros = items.filter(i => i.steps), linked = items.filter(i => i.link || i.send);
+  const step = s => ({ key: s.v, text: `gõ "${s.v}"`, wait: `chờ ${s.v} giây`, app: `mở ${s.name} (${s.v})` })[s.do];
+  note(`${all.length} trang, ${items.length} nút. ${macros.length || linked.length ? 'Xem kỹ các nút dưới đây, chỉ nhập khi bạn tin người gửi:' : 'Không có macro hay link.'}`);
+  $('iActs').innerHTML = [...macros.map(i => [i.label, i.steps.map(step).join(' → ')]),
+    ...linked.map(i => [i.label, [i.link && `theo dõi ${i.link}`, i.send && `gửi ${i.send.method} tới ${i.send.link}`].filter(Boolean).join(', ')])]
+    .map(([name, does]) => `<li><b>${esc(name)}</b> ${esc(does)}</li>`).join('');
+  $('iKeep').hidden = !linked.length; $('iLinks').checked = false;
+  $('iMore').hidden = false;
+}
+$('iGo').onclick = () => {
+  const before = JSON.stringify(pages);
+  if (!send({ t: 'import', file, links: $('iLinks').checked })) return note('Mất kết nối với Deck', false);
+  undo.push(before); page = 'home'; sel = null;
+  $('iMore').hidden = true; note('Đã thay bố cục. Bấm Hoàn tác để lấy lại bố cục cũ.');
+};
+
 // The sidebar: a menu, and one page per connection.
 let online = 0, paired = 0;
 function drawMenu() {
@@ -418,6 +466,7 @@ function drawMenu() {
   const rows = [
     ['devices', 'devices', 'Thiết bị', paired ? `${online}/${paired} đang kết nối` : 'Chưa ghép máy nào', false],
     ['gmail', 'mail', 'Gmail', n ? bad ? `${mail.bad} tài khoản lỗi` : `${n} tài khoản` : 'Chưa nối', bad],
+    ['layout', 'copy', 'Bố cục', 'Sao lưu, chia sẻ, nhập', false],
     ['machines', 'server', 'Theo dõi máy', lost ? `${lost} máy mất kết nối` : others ? `PC này và ${others} máy khác` : 'PC này', lost > 0],
   ];
   fill($('menu'), rows);
