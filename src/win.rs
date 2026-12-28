@@ -371,25 +371,57 @@ pub fn open_app(app: &str, name: &str) -> Result<()> {
 }
 
 fn has_window(exe: &str) -> bool {
-    unsafe extern "system" fn look(w: HWND, find: LPARAM) -> BOOL {
-        let (exe, found) = unsafe { &mut *(find.0 as *mut (String, bool)) };
-        unsafe {
-            if IsWindowVisible(w).as_bool() && GetWindowTextLengthW(w) > 0 {
-                let mut pid = 0;
-                GetWindowThreadProcessId(w, Some(&mut pid));
-                if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                    let (mut path, mut len) = ([0u16; 1024], 1024);
-                    let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok();
-                    _ = CloseHandle(p);
-                    *found |= ok && String::from_utf16_lossy(&path[..len as usize]).to_lowercase().ends_with(exe.as_str());
-                }
-            }
-        }
-        (!*found).into()
+    windows().iter().any(|(e, _)| *e == exe.to_lowercase())
+}
+
+/// The program behind a window: its file name in lower case, and its process id.
+fn program(w: HWND) -> Option<(String, u32)> {
+    let mut pid = 0;
+    unsafe {
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut path, mut len) = ([0u16; 1024], 1024);
+        let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok();
+        _ = CloseHandle(p);
+        let path = String::from_utf16_lossy(&path[..len as usize]).to_lowercase();
+        ok.then(|| (path.rsplit('\\').next().unwrap_or("").to_owned(), pid))
     }
-    let mut find = (format!("\\{}", exe.to_lowercase()), false);
-    _ = unsafe { EnumWindows(Some(look), LPARAM(&raw mut find as isize)) };
-    find.1
+}
+
+/// Every visible window with a title, front to back: its program and the title.
+fn windows() -> Vec<(String, String)> {
+    unsafe extern "system" fn look(w: HWND, list: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(list.0 as *mut Vec<(String, String)>) };
+        let mut title = [0u16; 200];
+        let n = if unsafe { IsWindowVisible(w) }.as_bool() { unsafe { GetWindowTextW(w, &mut title) } } else { 0 };
+        if n > 0 && let Some((exe, _)) = program(w) { list.push((exe, String::from_utf16_lossy(&title[..n as usize]))); }
+        true.into()
+    }
+    let mut list = Vec::new();
+    _ = unsafe { EnumWindows(Some(look), LPARAM(&raw mut list as isize)) };
+    list
+}
+
+/// Programs a page can follow, one line each: those with a window now, without Deck and the parts of Windows itself.
+pub fn open_programs() -> Vec<(String, String)> {
+    // shortcut: every Store app shares applicationframehost.exe, so they cannot be told apart and are left out.
+    // Look at the child window's process if someone needs them.
+    const SHELL: [&str; 8] = ["deck.exe", "explorer.exe", "applicationframehost.exe", "textinputhost.exe", "searchhost.exe",
+        "startmenuexperiencehost.exe", "shellexperiencehost.exe", "lockapp.exe"];
+    let mut list: Vec<(String, String)> = Vec::new();
+    for (exe, title) in windows() {
+        if !SHELL.contains(&exe.as_str()) && !list.iter().any(|l| l.0 == exe) { list.push((exe, one_line(&title, 40))); }
+    }
+    list
+}
+
+/// The program in front. None when that says nothing: no window, Deck itself, or one Windows will not name.
+/// `last` is the previous answer, so a program is looked up once and then left alone while it stays in front.
+pub fn front(last: &mut Option<(String, u32)>) -> Option<String> {
+    let (w, mut pid) = (unsafe { GetForegroundWindow() }, 0);
+    unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+    if last.as_ref().is_none_or(|l| l.1 != pid) { *last = program(w); }
+    last.as_ref().filter(|l| l.1 != std::process::id()).map(|l| l.0.clone())
 }
 
 pub const WIN: u16 = 0x5B;

@@ -121,6 +121,20 @@ function keyPanel(it) {
       <p class="note">Ứng dụng đang mở sẵn thì Deck bỏ qua bước mở, không kéo nó lên trước. Bấm nút lần nữa khi macro đang chạy để dừng.</p>
       <div class="field"><button class="btn wide" data-try>Chạy thử</button></div>`;
 }
+function folderPanel(it) {
+  return `<div class="field"><span>Tự mở trang này khi bạn dùng</span>
+      <div class="keys">${(pages[it.page].apps || []).map(a => `<button class="btn" data-app="${esc(a)}" aria-label="Bỏ ${esc(a)}">${esc(a)} ×</button>`).join('')}</div>
+      <select id="fWin" aria-label="Chọn ứng dụng đang mở"><option value="">Chọn ứng dụng đang mở...</option></select></div>
+    <div class="field"><button class="btn" data-open>Mở folder này</button></div>`;
+}
+async function loadWindows() {
+  if (!$('fWin')) return;
+  const list = await fetch('/windows').then(r => r.json()).catch(() => []), it = current(), box = $('fWin');
+  if (!box || it?.type !== 'folder') return;
+  box.length = 1;
+  for (const [exe, title] of list) if (!pages[it.page].apps?.includes(exe)) box.add(new Option(`${title} (${exe})`, exe));
+}
+addEventListener('focus', loadWindows); // back from opening the game
 // The link that is watched goes through "Kiểm tra" like the others. The one that sends cannot be tried without setting it off.
 function linkPanel(it) {
   return `<div class="field"><span>Link theo dõi</span><div class="devs" id="lNow">${it.link ? row(it.link, links[it.id]?.text ?? 'Đang kiểm tra', links[it.id]?.ok !== false, '', 'Bỏ') : ''}</div></div>
@@ -188,9 +202,10 @@ function drawPanel() {
       <div class="field"><span>Biểu tượng</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
       <div class="field"><span>Màu</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
     ${sizes ? `<div class="field"><span>Kích thước</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
-    ${it.type === 'folder' ? '<div class="field"><button class="btn" data-open>Mở folder này</button></div>' : ''}
+    ${it.type === 'folder' ? folderPanel(it) : ''}
     <button class="btn danger" data-del>Xóa nút</button>`;
   if (it.type === 'link') bindLink(it);
+  if (it.type === 'folder') loadWindows();
 }
 
 $('lib').innerHTML = LIB.map(([t, n, ic]) => `<button data-add="${t}">${icon(ic)}${n}</button>`).join('');
@@ -227,6 +242,7 @@ panel.onclick = e => {
   else if (d.key) change(() => { it.hotkey = d.key; });
   else if (d.color) change(() => { it.color = d.color; });
   else if (d.size) change(() => { [it.w, it.h] = d.size.split('x').map(Number); }, true, { l: { id: sel, at: it.l }, p: { id: sel, at: it.p } });
+  else if (d.app) change(() => { const p = pages[it.page]; p.apps = p.apps.filter(a => a !== d.app); });
   else if ('open' in d) { page = it.page; sel = null; draw(); }
   else if ('del' in d) change(() => {
     pages[page].items = pages[page].items.filter(i => i !== it); sel = null;
@@ -236,6 +252,11 @@ panel.onclick = e => {
 panel.addEventListener('change', e => {
   const it = current(), v = e.target.value.trim(), s = it?.steps?.[e.target.dataset.step];
   if (e.target.id === 'fApp' && v) return addStep(it, { do: 'app', name: apps[v][0], v: apps[v][1] });
+  // A program belongs to one page, so picking it here takes it from the other.
+  if (e.target.id === 'fWin' && v) return change(() => {
+    for (const p of Object.values(pages)) if (p.apps) p.apps = p.apps.filter(a => a !== v);
+    (pages[it.page].apps ??= []).push(v);
+  });
   if (s?.do === 'text') return change(() => { s.v = e.target.value; }, false);
   if (s?.do === 'wait') return change(() => { s.v = Math.min(60, Math.max(0, +v || 0)); });
   if (e.target.id === 'fName' && v) change(() => { it.label = v; if (it.type === 'folder') pages[it.page].name = v; }, false);

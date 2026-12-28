@@ -8,7 +8,7 @@ mod ui;
 mod win;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, fs,
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, TcpStream, UdpSocket},
@@ -64,6 +64,8 @@ struct App {
     /// What each link button last showed, by button id: whether it works, and in words.
     links: Mutex<HashMap<String, Result<String, String>>>,
     look: mpsc::Sender<()>,
+    /// The page of the program in front on the PC, if it has one.
+    auto: Mutex<Option<String>>,
     running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
@@ -126,7 +128,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::default(), machine: Mutex::default(), links: Mutex::default(), look,
+            gmail: Mutex::default(), machine: Mutex::default(), links: Mutex::default(), look, auto: Mutex::default(),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -136,6 +138,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     tokio::spawn(follow_lan(app.clone()));
     app.open_mail();
     watch_links(&app, looks);
+    watch_front(&app);
     if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::from_json(&v)) { app.watch_machine(t); }
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
@@ -206,8 +209,15 @@ fn read_devices(v: &Value) -> Vec<Device> {
 fn check_layout(v: &Value) -> Result<(), String> {
     let bad = || "Bố cục không hợp lệ".to_owned();
     let pages = v.as_object().filter(|p| p.contains_key("home")).ok_or_else(bad)?;
+    let mut followed = HashSet::new();
     for page in pages.values() {
         page["name"].as_str().ok_or_else(bad)?;
+        if !page["apps"].is_null() {
+            for exe in page["apps"].as_array().filter(|a| a.len() <= 20).ok_or_else(bad)? {
+                let exe = exe.as_str().filter(|e| (1..=100).contains(&e.len()) && *e == e.to_lowercase()).ok_or_else(bad)?;
+                if !followed.insert(exe) { return Err(format!("{exe} đã được chọn cho trang khác")); }
+            }
+        }
         for it in page["items"].as_array().filter(|i| i.len() <= 24).ok_or_else(bad)? {
             let size = |k: &str| it[k].as_u64().is_some_and(|n| (1..=2).contains(&n));
             if !(it["id"].is_string() && it["type"].is_string() && it["label"].is_string() && size("w") && size("h")) {
@@ -279,6 +289,43 @@ fn watch_links(app: &Arc<App>, looks: mpsc::Receiver<()>) {
     });
 }
 
+/// Which page the program in front asks for. It opens at once and closes about a second after the program is left,
+/// because Alt+Tab and the Start menu come to the front for a moment too.
+#[derive(Default)]
+struct Follow { page: Option<String>, away: u32 }
+
+impl Follow {
+    /// Called every 250 ms; true when the page changed.
+    fn see(&mut self, page: Option<String>) -> bool {
+        self.away = if page.is_some() { 0 } else { self.away + 1 };
+        if page == self.page || (page.is_none() && self.away < 4) { return false; }
+        self.page = page;
+        true
+    }
+}
+
+fn watch_front(app: &Arc<App>) {
+    let app = Arc::downgrade(app);
+    // The tests name the program in front in a file, since the real one depends on who is using the computer.
+    let mut last = None;
+    let mut front = move || env::var_os("DECK_FRONT").map_or_else(|| win::front(&mut last), |f| fs::read_to_string(f).ok().filter(|s| !s.is_empty()));
+    thread::spawn(move || {
+        let mut follow = Follow::default();
+        loop {
+            thread::sleep(Duration::from_millis(250));
+            let Some(app) = app.upgrade() else { return };
+            let Some(exe) = front() else { continue };
+            let page = app.layout.lock().unwrap().as_object().and_then(|pages| {
+                pages.iter().find(|(_, p)| p["apps"].as_array().is_some_and(|a| a.iter().any(|e| *e == *exe))).map(|(id, _)| id.clone())
+            });
+            if follow.see(page) {
+                app.auto.lock().unwrap().clone_from(&follow.page);
+                _ = app.bus.send(Event::All(app.auto_msg()));
+            }
+        }
+    });
+}
+
 // ---------- app ----------
 
 fn live_msg(s: win::State) -> String {
@@ -314,10 +361,14 @@ impl App {
         json!({ "t": "devices", "list": list }).to_string()
     }
 
-    /// Devices only draw the buttons. What a button types or calls stays on the PC, since a link may carry a secret.
+    /// Devices only draw the buttons. What a button types or calls stays on the PC, since a link may carry a secret,
+    /// and so do the programs a page follows.
     fn layout_msg(&self, pc: bool) -> String {
         let mut pages = self.layout.lock().unwrap().clone();
         if !pc {
+            for p in pages.as_object_mut().into_iter().flat_map(|p| p.values_mut()) {
+                if let Some(p) = p.as_object_mut() { p.shift_remove("apps"); }
+            }
             for it in items_mut(&mut pages) {
                 let sends = it["send"].is_object();
                 if let Some(it) = it.as_object_mut() { for k in ["hotkey", "steps", "link", "send"] { it.shift_remove(k); } }
@@ -326,6 +377,8 @@ impl App {
         }
         json!({ "t": "layout", "pages": pages }).to_string()
     }
+
+    fn auto_msg(&self) -> String { json!({ "t": "auto", "page": *self.auto.lock().unwrap() }).to_string() }
 
     fn links_msg(&self) -> String {
         let list: serde_json::Map<_, _> = self.links.lock().unwrap().iter()
@@ -709,7 +762,8 @@ fn router(ctx: Ctx) -> Router {
             .route("/default.json", get(|| file("application/json", DEFAULT_LAYOUT)))
             .route("/pair-code", post(pair_code))
             .route("/show", post(show))
-            .route("/apps", get(apps));
+            .route("/apps", get(apps))
+            .route("/windows", get(|| async { Json(win::open_programs()) }));
     }
     r.layer(middleware::from_fn_with_state(ctx.clone(), guard)).with_state(ctx)
 }
@@ -816,6 +870,7 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
             say(sock, app.mail_msg()).await?;
             say(sock, app.machine_msg()).await?;
             say(sock, app.links_msg()).await?;
+            say(sock, app.auto_msg()).await?;
             if pc {
                 say(sock, app.devices_msg()).await?;
                 say(sock, autostart_msg()).await?;
@@ -861,6 +916,17 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_follows_its_program() {
+        let mut f = Follow::default();
+        let mut see = |p: Option<&str>| f.see(p.map(str::to_owned));
+        assert!(!see(None));
+        assert!(see(Some("game")) && !see(Some("game")), "opens at once, once");
+        assert!(!see(None) && !see(None) && !see(None) && !see(Some("game")), "a short Alt+Tab changes nothing");
+        assert!(see(Some("work")), "straight to another page");
+        assert!(!see(None) && !see(None) && !see(None) && see(None) && !see(None), "closes a second later, once");
+    }
 
     #[test]
     fn default_layout_is_valid_and_bad_ones_are_refused() {

@@ -68,6 +68,12 @@ Khi một link, một dịch vụ hoặc cả máy đang theo dõi ngừng trả
 
 Link có thể chứa mã bí mật nên chỉ lưu trên PC, trong `%APPDATA%\Deck\layout.json` (không mã hóa). Thiết bị chỉ nhận tên nút và trạng thái.
 
+## Tự mở trang theo ứng dụng
+
+Tạo một folder, bấm vào nó rồi chọn ứng dụng ở **Tự mở trang này khi bạn dùng** (ứng dụng phải đang mở). Khi ứng dụng đó lên trước, deck sang trang này. Rời đi khoảng 1 giây thì deck về trang cũ. Trang bạn tự mở bằng tay thì deck để yên.
+
+Danh sách ứng dụng chỉ nằm trên PC, thiết bị chỉ biết cần mở trang nào. Ứng dụng tải từ Microsoft Store có thể không hiện trong danh sách.
+
 ## Macro
 
 Chọn một nút phím tắt, đổi sang **Macro nhiều bước**, rồi thêm bước: nhấn phím, gõ chữ, chờ, mở ứng dụng. Ví dụ quay màn hình bằng OBS:

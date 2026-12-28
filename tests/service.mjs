@@ -2,16 +2,16 @@
 // Pairing and permissions, over loopback only. Never touches the mic, the volume or the keyboard.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGmail } from './imap.mjs';
 import { createServer } from 'node:http';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-test-'));
-const PC = 'localhost:8799', LAN = '127.0.0.2:8799';
+const front = join(dir, 'front.txt'), PC = 'localhost:8799', LAN = '127.0.0.2:8799';
 const PASS = 'abcdefghijklmnop', gmail = await fakeGmail(['me@example.com', 'work@example.com'], PASS);
-const start = () => spawn(process.argv[2] ?? 'target/debug/deck.exe', ['--hidden'], { env: { ...process.env, DECK_DIR: dir, DECK_PORT: '8799', DECK_LAN_IP: '127.0.0.2', DECK_IMAP: gmail.address }, stdio: 'ignore' });
+const start = () => spawn(process.argv[2] ?? 'target/debug/deck.exe', ['--hidden'], { env: { ...process.env, DECK_DIR: dir, DECK_PORT: '8799', DECK_LAN_IP: '127.0.0.2', DECK_IMAP: gmail.address, DECK_FRONT: front }, stdio: 'ignore' });
 const post = (host, path, body, origin = `http://${host}`) => fetch(`http://${host}${path}`, {
   method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
 
@@ -146,6 +146,20 @@ try {
   await until(deck, 'machine', m => m.state === 'offline' && m.cpu === null);
   assert.equal((await until(deck, 'notify', m => m.kind === 'alert' && m.from === '127.0.0.1')).up, false, 'a lost computer raises an alert');
   assert.match((await until(pc3, 'target', m => m.why)).why, /Glances/);
+  // A page follows its programs; devices learn only which page
+  assert.equal((await fetch(`http://${LAN}/windows`)).status, 404, 'devices cannot list open programs');
+  assert.ok((await (await fetch(`http://${PC}/windows`)).json()).every(w => w.length === 2 && w[0] === w[0].toLowerCase() && w[1]));
+  const paged = (await until(pc3, 'layout', m => m.pages)).pages, folder = paged.home.items.find(i => i.type === 'folder').page;
+  paged[folder].apps = ['mygame.exe']; pc3.send({ t: 'layout', pages: paged });
+  assert.ok(!JSON.stringify(await until(deck, 'layout', m => m.pages)).includes('mygame'), 'devices do not learn the program');
+  writeFileSync(front, 'mygame.exe');
+  assert.deepEqual(await until(deck, 'auto', m => m.page), { t: 'auto', page: folder });
+  writeFileSync(front, 'other.exe');
+  assert.deepEqual(await until(deck, 'auto', m => m.page === null), { t: 'auto', page: null });
+  paged.home.apps = ['mygame.exe']; pc3.send({ t: 'layout', pages: paged });
+  assert.match((await pc3.next('err')).msg, /mygame/, 'one page per program');
+  await until(pc3, 'layout', m => !m.pages.home.apps && m.pages[folder].apps);
+  delete paged.home.apps; pc3.send({ t: 'layout', pages: paged }); // the next part reads the layout again
   // A link button: watched, warns after two failures in a row and once when it is back, and sends only what the PC set
   let status = 200; const calls = [];
   const site = createServer((q, r) => { if (q.url !== '/health') calls.push(`${q.method} ${q.url}`); r.writeHead(q.url === '/health' ? status : 204).end(); });

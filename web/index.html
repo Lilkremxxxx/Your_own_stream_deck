@@ -41,6 +41,27 @@ function show(id, animate = true) {
   $('back').hidden = page === 'home';
   if (animate) { grid.classList.remove('enter'); void grid.offsetWidth; grid.classList.add('enter'); }
 }
+// The PC says which page the program in front has. It moves the deck only when that changes, so a page opened by hand stays.
+let wanted = null, auto = null, before = null, followTimer;
+const fingers = new Set();
+addEventListener('pointerdown', e => { if (e.isPrimary) fingers.clear(); fingers.add(e.pointerId); }, true);
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => fingers.delete(e.pointerId), true);
+function follow() {
+  clearTimeout(followTimer);
+  // Never move the buttons under a finger, or between the two taps that send a command.
+  if (fingers.size || grid.querySelector('.arm')) { followTimer = setTimeout(follow, 200); return; }
+  if (wanted === auto) return;
+  const there = page === auto;
+  auto = wanted;
+  if (auto) {
+    if (page === auto) { before = null; return; }
+    if (!there || !before) before = { page, trail: [...trail] };
+    trail = [...before.trail, before.page]; show(auto);
+  } else {
+    if (there && before) { trail = before.trail; show(before.page); }
+    before = null;
+  }
+}
 let toastTimer, bannerTimer, asked;
 function toast(text, ms = 1100) {
   $('toast').textContent = text; $('toast').classList.add('show');
@@ -188,6 +209,7 @@ if (onThisPc || token) send = connect({
   live(m) { const vol = live.vol; Object.assign(live, m); if (dragging) live.vol = vol; paint(grid); },
   mail: m => { Object.assign(mail, m); paint(grid); },
   links: m => { for (const id in links) delete links[id]; Object.assign(links, m.list); paint(grid); },
+  auto: m => { wanted = m.page; follow(); },
   sent: m => { if (m.id === asked) { asked = null; toast(m.text, 2500); } },
   machine: m => { Object.assign(machine, m); paint(grid); },
   notify,

@@ -219,6 +219,7 @@ dialog article p, dialog article time { color: var(--dim); }
 .steps input, .field select { width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; color: var(--ink); background: rgba(0, 0, 0, .3); box-shadow: inset 0 0 0 1px var(--line); }
 .steps b { overflow-wrap: anywhere; }
 .steps .btn { min-height: 34px; padding: 0 11px; }
+.field .keys + select { margin-top: 6px; }
 .field option { color: #14282a; background: #fff; }
 .btn.wide { width: 100%; margin-top: 10px; }
 .devs { display: grid; gap: 8px; }
