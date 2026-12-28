@@ -14,6 +14,7 @@ const ICONS = {
   work: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  chat: '<path d="M21 11.5a8.5 8 0 0 1-12.4 7.1L3 20.5l1.8-4.8A8 8 0 1 1 21 11.5z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3.5"/>',
@@ -38,6 +39,12 @@ export const mail = { state: 'wait', unread: 0, bad: 0, list: [] };
 export function mailNote() {
   return { off: 'Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.', wait: 'Đang nối Gmail', refused: 'Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.',
     offline: 'Mất kết nối với Gmail, đang thử lại', on: mail.list.length ? '' : 'Không có thư chưa đọc' }[mail.state] || '';
+}
+// Messenger and Instagram notifications still waiting in Windows. `state`: wait, on, off or denied.
+export const chat = { state: 'wait', list: [] };
+export function chatNote() {
+  return { off: 'Thông báo Windows đang tắt. Xem cửa sổ Deck trên PC.', denied: 'Windows chưa cho Deck đọc thông báo. Xem cửa sổ Deck trên PC.',
+    wait: 'Đang đọc thông báo Windows', on: chat.list.length ? '' : 'Không có tin mới' }[chat.state] || '';
 }
 export function mailTime(at) {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
@@ -159,7 +166,7 @@ export function flip(root, mutate, skip) {
   });
 }
 
-const TYPE_ICON = { mic: 'mic', vol: 'volume', mail: 'mail', mini: 'server', media: 'play', folder: 'folder' };
+const TYPE_ICON = { mic: 'mic', vol: 'volume', mail: 'mail', chat: 'chat', mini: 'server', media: 'play', folder: 'folder' };
 const meter = (k, name) => `<span class="meter" data-m="${k}"><span>${name}</span><i><b></b></i><em></em></span>`;
 const inner = {
   key: it => `<span class="ic">${icon(it.icon)}</span><span class="lb">${esc(it.label)}</span>`,
@@ -169,6 +176,7 @@ const inner = {
   vol: () => `<span class="fill"></span><span class="ic">${icon('volume')}</span><span class="lb" data-vol></span>`,
   mini: it => `<span class="hd">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft warn">Dữ liệu mẫu</span>`,
   mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
+  chat: it => `<span class="hd">${icon('chat')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   media: (it, _, edit) => {
     const t = edit ? 'span' : 'button';
     return `<${t} data-media="prev" aria-label="Bài trước">${icon('prev')}</${t}><${t} data-media="toggle" aria-label="Phát hoặc tạm dừng"><span class="p1">${icon('play')}</span><span class="p2">${icon('pause')}</span></${t}><${t} data-media="next" aria-label="Bài sau">${icon('next')}</${t}>`;
@@ -184,7 +192,7 @@ export function renderGrid(root, pages, pageId, edit = false) {
     const role = edit ? `role="button" tabindex="0" draggable="true" aria-label="Sửa ${esc(it.label)}"`
       : it.type === 'vol' ? 'role="slider" tabindex="0" aria-label="Âm lượng" aria-valuemin="0" aria-valuemax="100"' : '';
     const color = (COLORS[it.color] || COLORS.white)[1];
-    return `<${tag} class="tile t-${it.type}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
+    return `<${tag} class="tile t-${it.type}${it.type === 'mail' || it.type === 'chat' ? ' t-inbox' : ''}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
   }).join('') + '<span class="cell"></span>'.repeat(Math.max(0, free)); });
   paint(root);
 }
@@ -199,15 +207,15 @@ export function paint(root) {
     t.querySelector('[data-vol]').textContent = live.vol ?? '--';
     if (t.getAttribute('role') === 'slider') t.setAttribute('aria-valuenow', live.vol ?? 0);
   });
-  root.querySelectorAll('.t-mail').forEach(t => {
-    const note = mailNote();
-    t.querySelector('em').classList.toggle('warn', mail.bad > 0);
-    t.querySelector('em').textContent = mail.state === 'offline' ? 'Mất mạng' : mail.unread ? `${mail.unread} chưa đọc` : '';
+  const inbox = (type, count, warn, note, rows) => root.querySelectorAll(type).forEach(t => {
+    t.querySelector('em').textContent = count;
+    t.querySelector('em').classList.toggle('warn', warn);
     t.querySelectorAll('.row').forEach((r, i) => {
-      const m = mail.list[i];
-      r.innerHTML = m ? `<b>${esc(m.from)}</b><small>${esc(m.subject)}</small>` : i === 0 && note ? `<small class="say">${esc(note)}</small>` : '';
+      r.innerHTML = rows[i] ? `<b>${esc(rows[i][0])}</b><small>${esc(rows[i][1])}</small>` : i === 0 && note ? `<small class="say">${esc(note)}</small>` : '';
     });
   });
+  inbox('.t-mail', mail.state === 'offline' ? 'Mất mạng' : mail.unread ? `${mail.unread} chưa đọc` : '', mail.bad > 0, mailNote(), mail.list.slice(0, 3).map(m => [m.from, m.subject]));
+  inbox('.t-chat', chat.list.length ? `${chat.list.length} tin` : '', false, chatNote(), chat.list.slice(0, 3).map(c => [c.from, c.text || c.app]));
   root.querySelectorAll('.t-media').forEach(t => t.classList.toggle('playing', live.playing));
   root.querySelectorAll('.meter').forEach(m => {
     const v = live[m.dataset.m];

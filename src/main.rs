@@ -1,5 +1,6 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod chat;
 mod mail;
 mod steps;
 mod ui;
@@ -51,6 +52,7 @@ struct App {
     pair: Mutex<Option<(String, Instant)>>,
     live: Mutex<win::State>,
     gmail: Mutex<Vec<Account>>,
+    chat: Mutex<(&'static str, Vec<chat::Chat>)>,
     running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
@@ -112,7 +114,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::default(),
+            gmail: Mutex::default(), chat: Mutex::new(("wait", vec![])),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -121,6 +123,14 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     });
     tokio::spawn(follow_lan(app.clone()));
     app.open_mail();
+    let weak = Arc::downgrade(&app);
+    chat::watch(move |news| if let Some(app) = weak.upgrade() {
+        let banner = news.list.first().filter(|_| news.new > 0).map(|c| json!({
+            "t": "notify", "kind": "chat", "from": c.from, "subject": c.text, "more": news.new - 1, "to": c.app }).to_string());
+        *app.chat.lock().unwrap() = (news.state, news.list);
+        _ = app.bus.send(Event::All(app.chat_msg()));
+        if let Some(b) = banner { _ = app.bus.send(Event::All(b)); }
+    });
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
     axum::serve(nodelay(TcpListener::from_std(pc)?), router(Ctx { app, pc: true, hosts })).await
@@ -309,6 +319,12 @@ impl App {
         json!({ "t": "mail", "state": state, "unread": all.iter().map(|a| a.unread).sum::<usize>(), "bad": bad, "list": list }).to_string()
     }
 
+    fn chat_msg(&self) -> String {
+        let (state, list) = &*self.chat.lock().unwrap();
+        let list: Vec<_> = list.iter().map(|c| json!({ "app": c.app, "from": c.from, "text": c.text, "at": c.at })).collect();
+        json!({ "t": "chat", "state": state, "list": list }).to_string()
+    }
+
     fn gmail_msg(&self) -> String {
         let list: Vec<_> = self.gmail.lock().unwrap().iter()
             .map(|a| json!({ "user": a.user, "state": a.state, "why": a.why, "unread": a.unread })).collect();
@@ -450,6 +466,7 @@ impl App {
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
+            "toast_settings" if pc => { win::open_notification_settings(); Ok(()) }
             "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
                 _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0, "to": "" }).to_string()));
@@ -581,6 +598,7 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
             let live = *app.live.lock().unwrap();
             say(sock, live_msg(live)).await?;
             say(sock, app.mail_msg()).await?;
+            say(sock, app.chat_msg()).await?;
             if pc {
                 say(sock, app.devices_msg()).await?;
                 say(sock, autostart_msg()).await?;

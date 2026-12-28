@@ -12,6 +12,8 @@ use imap::{Client, Error, extensions::idle::{SetReadTimeout, stop_on_any}};
 use mailparse::{MailAddr, MailHeaderMap, addrparse_header, parse_headers};
 use native_tls::TlsConnector;
 
+use crate::win::one_line;
+
 const HOST: &str = "imap.gmail.com";
 /// Unread mail without the two noisy tabs. "Updates" stays: banks and alerts land there.
 const FILTER: &str = r#"UNSEEN X-GM-RAW "-category:promotions -category:social""#;
@@ -137,15 +139,14 @@ fn refused(why: &str) -> bool {
 
 /// Anyone can write anything in these fields, so they are cut to size here and escaped by the pages.
 fn read_mail(uid: u32, head: &[u8], at: i64) -> Mail {
-    let clean = |s: &str, max: usize| s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(max).collect::<String>().trim().to_owned();
     let headers = parse_headers(head).map(|(h, _)| h).unwrap_or_default();
     let sender = headers.get_first_header("From").and_then(|h| addrparse_header(h).ok())
         .and_then(|l| l.iter().find_map(|a| match a { MailAddr::Single(s) => Some(s.clone()), MailAddr::Group(_) => None }));
     let raw = headers.get_first_value("From").unwrap_or_default();
     let addr = sender.as_ref().map_or(raw, |s| s.addr.clone());
     let from = sender.and_then(|s| s.display_name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| addr.clone());
-    let subject = clean(&headers.get_first_value("Subject").unwrap_or_default(), 200);
-    Mail { uid, from: clean(&from, 80), addr: clean(&addr, 120), subject: if subject.is_empty() { "(không có tiêu đề)".into() } else { subject }, at }
+    let subject = one_line(&headers.get_first_value("Subject").unwrap_or_default(), 200);
+    Mail { uid, from: one_line(&from, 80), addr: one_line(&addr, 120), subject: if subject.is_empty() { "(không có tiêu đề)".into() } else { subject }, at }
 }
 
 #[cfg(test)]

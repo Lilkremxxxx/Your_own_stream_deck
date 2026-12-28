@@ -60,7 +60,7 @@ svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor;
 .t-vol .ic { bottom: 12cqmin; font-size: 34cqmin; }
 .t-vol .lb { top: 10cqmin; font-weight: 700; font-size: clamp(10px, 22cqmin, 32px); font-variant-numeric: tabular-nums; }
 
-.t-mini, .t-mail { display: block; }
+.t-mini, .t-inbox { display: block; }
 .hd { position: absolute; top: 7cqmin; left: 7.5cqmin; right: 7.5cqmin; display: flex; align-items: center; gap: .45em; font-weight: 700; font-size: clamp(9px, 7.6cqmin, 22px); }
 .hd em { margin-left: auto; font-style: normal; font-weight: 500; color: var(--dim); font-size: .82em; }
 .meter { position: absolute; left: 7.5cqmin; right: 7.5cqmin; display: grid; grid-template-columns: 3.1em 1fr 2.7em; align-items: center; font-size: clamp(8px, 6.8cqmin, 19px); }
@@ -71,11 +71,11 @@ svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor;
 .meter em { font-style: normal; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ft { position: absolute; bottom: 7cqmin; left: 7.5cqmin; font-size: clamp(8px, 6.4cqmin, 18px); font-weight: 600; }
 .warn { color: #ffc861; }
-.t-mail .row { position: absolute; left: 7.5cqmin; right: 7.5cqmin; }
-.t-mail .row:nth-of-type(2) { top: 25cqh; } .t-mail .row:nth-of-type(3) { top: 49cqh; } .t-mail .row:nth-of-type(4) { top: 73cqh; }
-.t-mail b, .t-mail small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(8px, 6.8cqmin, 19px); line-height: 1.3; }
-.t-mail .say { white-space: normal; }
-.t-mail small { color: var(--dim); font-size: clamp(8px, 6.2cqmin, 17px); }
+.t-inbox .row { position: absolute; left: 7.5cqmin; right: 7.5cqmin; }
+.t-inbox .row:nth-of-type(2) { top: 25cqh; } .t-inbox .row:nth-of-type(3) { top: 49cqh; } .t-inbox .row:nth-of-type(4) { top: 73cqh; }
+.t-inbox b, .t-inbox small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(8px, 6.8cqmin, 19px); line-height: 1.3; }
+.t-inbox .say { white-space: normal; }
+.t-inbox small { color: var(--dim); font-size: clamp(8px, 6.2cqmin, 17px); }
 
 .t-media { display: grid; grid-template-columns: repeat(3, 1fr); }
 .t-media > * { display: grid; place-items: center; font-size: 30cqmin; padding: 0; touch-action: none; }

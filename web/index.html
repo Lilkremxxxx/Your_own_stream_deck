@@ -27,7 +27,7 @@
 <dialog class="pane" id="sheet" aria-labelledby="sheetTitle"></dialog>
 
 <script type="module">
-import { connect, renderGrid, paint, live, icon, esc, mail, mailNote, mailTime, SERVICES } from './deck.js';
+import { connect, renderGrid, paint, live, icon, esc, mail, mailNote, chat, chatNote, mailTime, SERVICES } from './deck.js';
 import awakeSrc from './awake.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), sheet = $('sheet');
@@ -47,7 +47,8 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
 }
 function notify(m) {
-  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}${m.to ? ` <small>tới ${esc(m.to)}</small>` : ''}</b><span>${esc(m.subject)}${m.more ? ` (và ${+m.more} thư khác)` : ''}</span></div>`;
+  $('banner').innerHTML = `${icon(m.kind === 'chat' ? 'chat' : 'mail')}<div><b>${esc(m.from)}${m.to ? ` <small>${m.kind === 'chat' ? '' : 'tới '}${esc(m.to)}</small>` : ''}</b><span>${esc(m.subject)}${m.more ? ` (và ${+m.more} thư khác)` : ''}</span></div>`;
+  $('banner').dataset.sheet = m.kind === 'chat' ? 'chat' : 'mail';
   $('banner').classList.add('show');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 5000);
 }
@@ -62,8 +63,10 @@ function openSheet(type) {
     ? mail.list.map(m => `<article><div><b>${esc(m.from)}</b><time>${mailTime(m.at)}</time></div>${esc(m.subject)}<p>${esc(m.addr)}${m.to ? ` gửi tới ${esc(m.to)}` : ''}</p></article>`).concat(
       mail.bad && mail.state === 'on' ? `<p class="warn">${+mail.bad} tài khoản chưa nối được. Xem cửa sổ Deck trên PC.</p>` : [],
       mailNote() ? `<p>${esc(mailNote())}</p>` : mail.unread > mail.list.length ? `<p>Còn ${mail.unread - mail.list.length} thư chưa đọc nữa</p>` : [])
+    : type === 'chat'
+    ? chat.list.map(c => `<article><div><b>${esc(c.from)}</b><time>${mailTime(c.at)}</time></div>${esc(c.text)}<p>${esc(c.app)}</p></article>`).concat(chatNote() ? `<p>${esc(chatNote())}</p>` : [])
     : SERVICES.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${esc(s.state)}</span></div></article>`);
-  sheet.innerHTML = `<header><h2 id="sheetTitle">${type === 'mail' ? 'Gmail' : 'Dịch vụ trên Mini PC'}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
+  sheet.innerHTML = `<header><h2 id="sheetTitle">${{ mail: 'Gmail', chat: 'Tin nhắn', mini: 'Dịch vụ trên Mini PC' }[type]}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
   sheet.showModal();
 }
 sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('.chip')) sheet.close(); });
@@ -91,7 +94,8 @@ grid.addEventListener('pointerdown', e => {
 grid.addEventListener('click', e => {
   const el = e.target.closest('.tile');
   if (!el) return;
-  if (el.matches('.t-mail, .t-mini')) openSheet(el.classList.contains('t-mail') ? 'mail' : 'mini');
+  const sheetOf = ['mail', 'chat', 'mini'].find(t => el.classList.contains(`t-${t}`));
+  if (sheetOf) openSheet(sheetOf);
   else if (e.detail === 0) run(el, e.target); // keyboard
 });
 grid.addEventListener('keydown', e => {
@@ -109,7 +113,7 @@ function dragVolume(el, e) {
 
 $('back').innerHTML = icon('back');
 $('back').onclick = () => show(trail.pop() || 'home');
-$('banner').onclick = () => { $('banner').classList.remove('show'); openSheet('mail'); };
+$('banner').onclick = () => { $('banner').classList.remove('show'); openSheet($('banner').dataset.sheet); };
 
 // Wake Lock needs HTTPS. Safari also keeps the screen on while a video with sound plays, but not one marked `loop` or muted.
 const video = $('awakeVideo');
@@ -167,6 +171,7 @@ if (onThisPc || token) send = connect({
   layout: m => { pages = m.pages; show(page, false); },
   live(m) { const vol = live.vol; Object.assign(live, m); if (dragging) live.vol = vol; paint(grid); },
   mail: m => { Object.assign(mail, m); paint(grid); },
+  chat: m => { Object.assign(chat, m); paint(grid); },
   notify,
   err: m => toast(m.msg),
   denied() { localStorage.removeItem('deckToken'); history.replaceState(null, '', '/'); $('link').textContent = 'Chưa ghép'; notice('Thiết bị này chưa được ghép', howToPair); },
