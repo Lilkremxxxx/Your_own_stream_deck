@@ -9,11 +9,12 @@ Biến iPad, iPhone và máy Android cũ thành Stream Deck cho PC Windows, qua 
 ./target/release/deck.exe
 ```
 
-1. Trên PC, mở http://localhost:8787/pc.html để chỉnh nút.
+1. Cửa sổ Deck hiện ra để chỉnh nút. Đóng cửa sổ thì Deck thu xuống khay hệ thống và vẫn chạy; chuột phải vào icon khay để thoát.
 2. Bấm **Ghép thiết bị**, dùng camera của iPad, iPhone hoặc Android quét mã QR.
-3. Trên iPad hoặc iPhone: Chia sẻ → Thêm vào MH chính, để mở toàn màn hình.
+3. Trên iPad hoặc iPhone: Chia sẻ → Thêm vào MH chính, để mở toàn màn hình. Xoay ngang được nếu khóa xoay đang tắt.
+4. Muốn Deck tự mở khi đăng nhập: bật **Tự chạy cùng Windows** trong cửa sổ Deck.
 
-Cần [rustup](https://rustup.rs). `build.ps1` tự lo phần link, không cần Visual Studio.
+Cần [rustup](https://rustup.rs). `build.ps1` tự lo phần link, không cần Visual Studio. Khi chép `deck.exe` đi nơi khác, chép kèm `WebView2Loader.dll` cạnh nó.
 
 ## Tường lửa
 
@@ -26,6 +27,7 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 ## Cách hoạt động
 
 - `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
+- `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
 - `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
 - `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
 
@@ -38,7 +40,7 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 - "Tắt tiếng Discord" gửi Ctrl + Shift + D. Muốn dùng khi đang chơi game, hãy gán phím này trong Discord → Cài đặt → Phím tắt.
 - Kết nối là HTTP: máy khác trong mạng nhà có thể nghe lén. Đừng dùng trên Wi-Fi công cộng.
 - Windows không cho gửi phím tới app chạy quyền admin, trừ khi Deck cũng chạy quyền admin.
-- Đổi mạng thì phải mở lại Deck.
+- Nếu router cấp địa chỉ mới cho PC, thiết bị phải ghép lại. Đặt IP cố định cho PC trong router để tránh.
 - Ô Gmail và Mini PC đang là dữ liệu mẫu.
 
 ## Kiểm thử

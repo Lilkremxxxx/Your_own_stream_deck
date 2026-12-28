@@ -11,4 +11,11 @@ if (-not (Test-Path $tool)) {
 }
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-Cdlltool=$tool -Clinker=$bin\rust-lld.exe -Clinker-flavor=ld.lld"
 cargo @args --manifest-path "$PSScriptRoot\Cargo.toml"
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+# deck.exe needs Microsoft's WebView2 loader beside it.
+foreach ($p in 'debug', 'release') {
+  $dll = Get-ChildItem "$PSScriptRoot\target\$p\build\webview2-com-sys*" -Recurse -Filter WebView2Loader.dll -ErrorAction SilentlyContinue |
+    Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+  if ($dll -and -not (Test-Path "$PSScriptRoot\target\$p\WebView2Loader.dll")) { Copy-Item $dll.FullName "$PSScriptRoot\target\$p" }
+}
+exit $code

@@ -53,8 +53,11 @@ svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor;
 .t-vol { cursor: ns-resize; }
 .t-vol .fill { position: absolute; inset: 0; background: rgba(255, 255, 255, .8); transform-origin: bottom; transform: scaleY(var(--v)); }
 .t-vol .ic, .t-vol .lb { position: absolute; left: 0; right: 0; display: grid; place-items: center; }
-.t-vol .ic { bottom: 12cqmin; font-size: 34cqmin; color: #14282a; }
-.t-vol .lb { top: 12cqmin; font-weight: 700; font-size: clamp(10px, 22cqmin, 32px); font-variant-numeric: tabular-nums; }
+/* The level slides behind both: the icon inverts against it, the number carries its own backing. */
+.t-vol .ic { color: #fff; mix-blend-mode: difference; }
+.t-vol .lb { width: fit-content; margin: auto; padding: .08em .5em; border-radius: 1em; background: rgba(10, 19, 21, .62); }
+.t-vol .ic { bottom: 12cqmin; font-size: 34cqmin; }
+.t-vol .lb { top: 10cqmin; font-weight: 700; font-size: clamp(10px, 22cqmin, 32px); font-variant-numeric: tabular-nums; }
 
 .t-mini, .t-mail { display: block; }
 .hd { position: absolute; top: 7cqmin; left: 7.5cqmin; right: 7.5cqmin; display: flex; align-items: center; gap: .45em; font-weight: 700; font-size: clamp(9px, 7.6cqmin, 22px); }
@@ -117,6 +120,13 @@ dialog article p, dialog article time { color: var(--dim); }
   .deck .grid { grid-template: repeat(6, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 500px), (max-height: 500px) { .deck { --gap: 9px; --r: 20px; } }
+/* A phone on its side: short tiles, so spend the height on them and enlarge the labels. */
+@media (max-height: 500px) {
+  .deck { gap: 6px; padding-top: max(6px, env(safe-area-inset-top)); --gap: 8px; }
+  .bar { height: 34px; } .bar h1, .bar time { font-size: 17px; } .chip { height: 34px; } .chip.sq { width: 44px; }
+  .deck .t-key .lb, .deck .t-folder .lb { font-size: 13.5px; bottom: 9cqmin; }
+  .deck .t-key .ic { font-size: 36cqmin; }
+}
 
 /* ---------- PC editor ---------- */
 .pc { height: 100vh; min-width: 980px; display: grid; grid-template: 60px minmax(0, 1fr) / 236px minmax(0, 1fr) 288px; }
@@ -155,6 +165,10 @@ dialog article p, dialog article time { color: var(--dim); }
 .dots button { width: 28px; height: 28px; border-radius: 50%; background: var(--c); padding: 0; }
 .dots button[aria-pressed=true] { box-shadow: 0 0 0 2px #14282a, 0 0 0 4px var(--c); }
 .note { color: var(--dim); overflow-wrap: anywhere; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 34px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: #1f9d94; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.keys .btn { min-height: 30px; padding: 0 9px; font-size: 13px; }
 .btn.wide { width: 100%; margin-top: 10px; }
 .devs { display: grid; gap: 8px; }
 .devs div { display: flex; align-items: center; justify-content: space-between; }

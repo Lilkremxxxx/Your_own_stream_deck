@@ -1,11 +1,17 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod ui;
 mod win;
 
 use std::{
     env, fs,
-    net::{IpAddr, Ipv4Addr, UdpSocket},
+    io::{Read, Write},
+    net::{IpAddr, Ipv4Addr, TcpStream, UdpSocket},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
+    process::exit,
     sync::{Arc, Mutex, mpsc},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -19,9 +25,9 @@ use axum::{
     serve::ListenerExt,
 };
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::{broadcast, oneshot}, time::{sleep_until, timeout}};
+use tao::event_loop::EventLoopProxy;
+use tokio::{net::TcpListener, sync::{broadcast, oneshot}, task::JoinHandle, time::{sleep, sleep_until, timeout}};
 
-const PORT: u16 = 8787;
 const PAIR_TTL: Duration = Duration::from_secs(300);
 const DEFAULT_LAYOUT: &str = include_str!("../web/default.json");
 
@@ -32,7 +38,8 @@ enum Event { All(String), Pc(String) }
 
 struct App {
     dir: PathBuf,
-    lan: Option<IpAddr>,
+    lan: Mutex<Option<IpAddr>>,
+    ui: Mutex<EventLoopProxy<ui::Ask>>,
     layout: Mutex<Value>,
     devices: Mutex<Vec<Device>>,
     pair: Mutex<Option<(String, Instant)>>,
@@ -45,25 +52,49 @@ struct App {
 #[derive(Clone)]
 struct Ctx { app: Arc<App>, pc: bool, hosts: Arc<[String]> }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() {
+fn main() {
     let dir = env::var_os("DECK_DIR").map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env::var_os("APPDATA").expect("APPDATA")).join("Deck"));
-    fs::create_dir_all(&dir).expect("create data folder");
-
-    // Claim the PC port first, so a second copy exits before it touches anything.
-    let pc = match TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).await {
+    if let Err(e) = fs::create_dir_all(&dir) {
+        return win::alert(&format!("Không tạo được thư mục {}: {e}", dir.display()));
+    }
+    // Claim the PC port first: a second copy only brings the running one's window forward.
+    let pc = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port())) {
         Ok(l) => l,
-        Err(e) => return eprintln!("Không mở được cổng {PORT}, có thể Deck đang chạy rồi: {e}"),
+        Err(_) if show_running() => return,
+        Err(e) => return win::alert(&format!("Cổng {} đang bị ứng dụng khác dùng: {e}", port())),
     };
-    // Only the home network address: a VPN shared with strangers must not reach this.
-    // shortcut: the address is read once, restart after changing networks.
-    let lan = match lan_ip() {
-        Some(ip) => TcpListener::bind((ip, PORT)).await.map(|l| (ip, l))
-            .inspect_err(|e| eprintln!("Không mở được {ip}:{PORT}: {e}")).ok(),
-        None => None,
-    };
+    let hidden = env::args().any(|a| a == "--hidden");
+    ui::run(&dir.clone(), port(), hidden, move |ui| _ = thread::spawn(move || {
+        let run = || tokio::runtime::Builder::new_current_thread().enable_all().build()
+            .map_err(|e| e.to_string())
+            .and_then(|rt| rt.block_on(serve(dir, pc, ui)).map_err(|e| e.to_string()));
+        // Without the service the window and tray are useless, so never outlive it silently.
+        let why = match catch_unwind(AssertUnwindSafe(run)) { Ok(Err(e)) => e, _ => "lỗi không rõ".into() };
+        win::alert(&format!("Deck đã dừng: {why}"));
+        exit(1);
+    }))
+}
 
+/// `DECK_PORT` lets a test copy run beside the real one.
+fn port() -> u16 {
+    env::var("DECK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8787)
+}
+
+fn show_running() -> bool {
+    win::let_others_take_focus();
+    let ask = || {
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port()))?;
+        s.set_read_timeout(Some(Duration::from_secs(2)))?;
+        write!(s, "POST /show HTTP/1.1\r\nHost: localhost:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port())?;
+        let mut head = [0; 12];
+        s.read_exact(&mut head)?;
+        std::io::Result::Ok(head.ends_with(b"204"))
+    };
+    ask().unwrap_or(false)
+}
+
+async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::Ask>) -> std::io::Result<()> {
     let layout = load(&dir.join("layout.json")).filter(|v| check_layout(v).is_ok())
         .unwrap_or_else(|| serde_json::from_str(DEFAULT_LAYOUT).expect("default layout"));
     let devices = load(&dir.join("devices.json")).map(|v| read_devices(&v)).unwrap_or_default();
@@ -71,26 +102,37 @@ async fn main() {
     let app = Arc::new_cyclic(|weak: &std::sync::Weak<App>| {
         let weak = weak.clone();
         App {
-            dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus,
-            lan: lan.as_ref().map(|(ip, _)| *ip),
-            pair: Mutex::default(), live: Mutex::default(),
+            dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
+            lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
             }),
         }
     });
+    tokio::spawn(follow_lan(app.clone()));
+    let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
+    pc.set_nonblocking(true)?;
+    axum::serve(nodelay(TcpListener::from_std(pc)?), router(Ctx { app, pc: true, hosts })).await
+}
 
-    println!("Deck đang chạy. Mở trên PC này: http://localhost:{PORT}/pc.html");
-    let pc_hosts = [format!("localhost:{PORT}"), format!("127.0.0.1:{PORT}")];
-    let pc = axum::serve(nodelay(pc), router(Ctx { app: app.clone(), pc: true, hosts: Arc::new(pc_hosts) }));
-    if let Some((ip, l)) = lan {
-        println!("iPad, iPhone, Android vào qua http://{ip}:{PORT} sau khi quét mã QR.");
-        let lan = axum::serve(nodelay(l), router(Ctx { app, pc: false, hosts: Arc::new([format!("{ip}:{PORT}")]) }));
-        _ = tokio::join!(pc.into_future(), lan.into_future());
-    } else {
-        println!("Chưa thấy mạng nhà nên thiết bị khác chưa vào được. Nối mạng rồi mở lại Deck.");
-        _ = pc.await;
+/// Listens on the home network address only: a VPN shared with strangers must not reach this.
+/// Keeps checking, because at sign-in the network comes up after Deck does, and the address can change.
+async fn follow_lan(app: Arc<App>) {
+    let mut current: Option<(IpAddr, JoinHandle<()>)> = None;
+    loop {
+        if let Some(ip) = lan_ip().filter(|ip| current.as_ref().is_none_or(|(old, _)| old != ip)) {
+            match TcpListener::bind((ip, port())).await {
+                Ok(l) => {
+                    let ctx = Ctx { app: app.clone(), pc: false, hosts: Arc::new([format!("{ip}:{}", port())]) };
+                    let task = tokio::spawn(async move { _ = axum::serve(nodelay(l), router(ctx)).await; });
+                    if let Some((_, old)) = current.replace((ip, task)) { old.abort(); }
+                    *app.lan.lock().unwrap() = Some(ip);
+                }
+                Err(e) => eprintln!("Không mở được {ip}:{}: {e}", port()),
+            }
+        }
+        sleep(Duration::from_secs(3)).await;
     }
 }
 
@@ -158,6 +200,10 @@ fn check_layout(v: &Value) -> Result<(), String> {
 
 fn live_msg(s: win::State) -> String {
     json!({ "t": "live", "muted": s.muted, "vol": s.vol, "playing": s.playing }).to_string()
+}
+
+fn autostart_msg() -> String {
+    json!({ "t": "autostart", "on": win::autostart() }).to_string()
 }
 
 fn random_hex() -> String {
@@ -243,6 +289,11 @@ impl App {
                 _ = self.bus.send(Event::All(self.layout_msg()));
                 Ok(())
             }
+            "autostart" if pc => {
+                win::set_autostart(m["on"] == true)?;
+                _ = self.bus.send(Event::Pc(autostart_msg()));
+                Ok(())
+            }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "notify" if pc => {
                 _ = self.bus.send(Event::All(json!({ "t": "notify" }).to_string()));
@@ -266,7 +317,8 @@ fn router(ctx: Ctx) -> Router {
     if ctx.pc {
         r = r.route("/pc.html", get(|| page(include_str!("../web/pc.html"))))
             .route("/default.json", get(|| file("application/json", DEFAULT_LAYOUT)))
-            .route("/pair-code", post(pair_code));
+            .route("/pair-code", post(pair_code))
+            .route("/show", post(show));
     }
     r.layer(middleware::from_fn_with_state(ctx.clone(), guard)).with_state(ctx)
 }
@@ -292,12 +344,17 @@ fn from_us(h: &HeaderMap, hosts: &[String]) -> bool {
     hosts.iter().any(|x| x == host) && get(header::ORIGIN).is_none_or(|o| o.strip_prefix("http://") == Some(host))
 }
 
+async fn show(State(ctx): State<Ctx>) -> StatusCode {
+    _ = ctx.app.ui.lock().unwrap().send_event(ui::Ask::Show);
+    StatusCode::NO_CONTENT
+}
+
 async fn pair_code(State(ctx): State<Ctx>) -> Response {
-    let Some(ip) = ctx.app.lan else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "PC chưa vào mạng nhà. Nối mạng rồi mở lại Deck.").into_response();
+    let Some(ip) = *ctx.app.lan.lock().unwrap() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "PC chưa vào mạng nhà. Nối mạng rồi thử lại.").into_response();
     };
     let code = random_hex();
-    let url = format!("http://{ip}:{PORT}/#pair={code}");
+    let url = format!("http://{ip}:{}/#pair={code}", port());
     let svg = qrcode::QrCode::new(&url).expect("short url").render::<qrcode::render::svg::Color>().min_dimensions(240, 240).build();
     *ctx.app.pair.lock().unwrap() = Some((code, Instant::now()));
     Json(json!({ "url": url, "svg": svg })).into_response()
@@ -358,7 +415,10 @@ async fn session(sock: &mut WebSocket, app: &App, device: Option<&str>) -> Optio
             say(sock, app.layout_msg()).await?;
             let live = *app.live.lock().unwrap();
             say(sock, live_msg(live)).await?;
-            if pc { say(sock, app.devices_msg()).await?; }
+            if pc {
+                say(sock, app.devices_msg()).await?;
+                say(sock, autostart_msg()).await?;
+            }
             fresh = false;
         }
         // Decks ping every 2 s; a silent one has gone to sleep or out of range.

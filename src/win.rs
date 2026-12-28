@@ -7,10 +7,12 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
     },
     Win32::{
+        Foundation::ERROR_FILE_NOT_FOUND,
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
-        System::{Com::*, Shutdown::LockWorkStation},
-        UI::Input::KeyboardAndMouse::*,
+        System::{Com::*, Registry::*, Shutdown::LockWorkStation},
+        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
+    core::{HSTRING, PCWSTR, w},
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -196,6 +198,45 @@ fn input(vk: u16, up: bool) -> INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
     }
+}
+
+pub fn alert(text: &str) {
+    unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Deck"), MB_ICONERROR) };
+}
+
+/// Windows only lets the copy the user just started hand focus to the running one.
+pub fn let_others_take_focus() {
+    _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+}
+
+const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+
+fn run_command() -> Result<HSTRING> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(HSTRING::from(format!("\"{}\" --hidden", exe.display())))
+}
+
+/// True only when Windows would start this exact copy.
+pub fn autostart() -> bool {
+    let mut buf = [0u16; 1024];
+    let mut bytes = size_of_val(&buf) as u32;
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Deck"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut bytes)) };
+    let text = &buf[..(bytes as usize / 2).saturating_sub(1).min(buf.len())];
+    read.is_ok() && run_command().is_ok_and(|c| c[..] == *text)
+}
+
+pub fn set_autostart(on: bool) -> Result<()> {
+    let done = if on {
+        let mut text = run_command()?.to_vec();
+        text.push(0);
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Deck"), REG_SZ.0, Some(text.as_ptr().cast()), size_of_val(&text[..]) as u32) }
+    } else {
+        match unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, w!("Deck")) } {
+            ERROR_FILE_NOT_FOUND => return Ok(()),
+            other => other,
+        }
+    };
+    done.ok().map_err(|e| e.message())
 }
 
 pub fn media(cmd: &str) -> Option<Cmd> {
