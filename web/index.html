@@ -47,7 +47,7 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
 }
 function notify(m) {
-  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}</b><span>${esc(m.subject)}${m.more ? ` (và ${+m.more} thư khác)` : ''}</span></div>`;
+  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}${m.to ? ` <small>tới ${esc(m.to)}</small>` : ''}</b><span>${esc(m.subject)}${m.more ? ` (và ${+m.more} thư khác)` : ''}</span></div>`;
   $('banner').classList.add('show');
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 5000);
 }
@@ -59,7 +59,8 @@ function setVolume(v) {
 
 function openSheet(type) {
   const rows = type === 'mail'
-    ? mail.list.map(m => `<article><div><b>${esc(m.from)}</b><time>${mailTime(m.at)}</time></div>${esc(m.subject)}<p>${esc(m.addr)}</p></article>`).concat(
+    ? mail.list.map(m => `<article><div><b>${esc(m.from)}</b><time>${mailTime(m.at)}</time></div>${esc(m.subject)}<p>${esc(m.addr)}${m.to ? ` gửi tới ${esc(m.to)}` : ''}</p></article>`).concat(
+      mail.bad && mail.state === 'on' ? `<p class="warn">${+mail.bad} tài khoản chưa nối được. Xem cửa sổ Deck trên PC.</p>` : [],
       mailNote() ? `<p>${esc(mailNote())}</p>` : mail.unread > mail.list.length ? `<p>Còn ${mail.unread - mail.list.length} thư chưa đọc nữa</p>` : [])
     : SERVICES.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${esc(s.state)}</span></div></article>`);
   sheet.innerHTML = `<header><h2 id="sheetTitle">${type === 'mail' ? 'Gmail' : 'Dịch vụ trên Mini PC'}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;

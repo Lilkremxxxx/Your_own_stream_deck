@@ -1,7 +1,7 @@
-// A tiny stand-in for Gmail's IMAP server: one account, one inbox, over plain TCP on loopback.
+// A tiny stand-in for Gmail's IMAP server: any of `users`, all seeing one inbox, over plain TCP on loopback.
 import { createServer } from 'node:net';
 
-export function fakeGmail(user, pass) {
+export function fakeGmail(users, pass) {
   const mails = [], sockets = new Set(), log = [];
   let uid = 100;
   const server = createServer(s => {
@@ -17,7 +17,7 @@ export function fakeGmail(user, pass) {
       if (line === 'DONE') { s.write(`${idle} OK idle done\r\n`); idle = null; return; }
       const [, tag, cmd] = line.match(/^(\S+) (.*)$/), ok = (...out) => s.write([...out, `${tag} OK done`, ''].join('\r\n'));
       log.push(cmd.replace(pass, '***'));
-      if (cmd.startsWith('LOGIN')) return cmd === `LOGIN "${user}" "${pass}"` ? ok() : s.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n`);
+      if (cmd.startsWith('LOGIN')) return users.some(u => cmd === `LOGIN "${u}" "${pass}"`) ? ok() : s.write(`${tag} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n`);
       if (cmd.startsWith('EXAMINE')) return ok(`* ${mails.length} EXISTS`, '* OK [UIDVALIDITY 7] ok', `* OK [UIDNEXT ${uid}] ok`);
       if (cmd.startsWith('UID SEARCH')) return ok(`* SEARCH ${mails.filter(m => !m.read).map(m => m.uid).join(' ')}`.trim());
       if (cmd.startsWith('UID FETCH')) return ok(...cmd.split(' ')[2].split(',').map(u => {

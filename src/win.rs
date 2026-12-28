@@ -213,15 +213,18 @@ pub fn let_others_take_focus() {
 }
 
 /// Windows Credential Manager: encrypted for this Windows account, so the password is never in a file of ours.
-pub fn secret(name: &str) -> Option<(String, String)> {
-    let mut found = std::ptr::null_mut();
+/// Returns (name, user, password) for every entry whose name starts with `prefix`.
+pub fn secrets(prefix: &str) -> Vec<(String, String, String)> {
+    let (mut count, mut found) = (0, std::ptr::null_mut());
     unsafe {
-        CredReadW(&HSTRING::from(name), CRED_TYPE_GENERIC, None, &mut found).ok()?;
-        let c = &*found;
-        let user = c.UserName.to_string().ok();
-        let pass = String::from_utf8(std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()).ok();
+        if CredEnumerateW(&HSTRING::from(format!("{prefix}*")), None, &mut count, &mut found).is_err() { return vec![]; }
+        let list = std::slice::from_raw_parts(found, count as usize).iter().filter_map(|c| {
+            let c = &**c;
+            let pass = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
+            Some((c.TargetName.to_string().ok()?, c.UserName.to_string().ok()?, String::from_utf8(pass).ok()?))
+        }).collect();
         CredFree(found.cast());
-        user.zip(pass)
+        list
     }
 }
 

@@ -9,7 +9,7 @@ import { fakeGmail } from './imap.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-test-'));
 const PC = 'localhost:8799', LAN = '127.0.0.2:8799';
-const PASS = 'abcdefghijklmnop', gmail = await fakeGmail('me@example.com', PASS);
+const PASS = 'abcdefghijklmnop', gmail = await fakeGmail(['me@example.com', 'work@example.com'], PASS);
 const start = () => spawn(process.argv[2] ?? 'target/debug/deck.exe', ['--hidden'], { env: { ...process.env, DECK_DIR: dir, DECK_PORT: '8799', DECK_LAN_IP: '127.0.0.2', DECK_IMAP: gmail.address }, stdio: 'ignore' });
 const post = (host, path, body, origin = `http://${host}`) => fetch(`http://${host}${path}`, {
   method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
@@ -103,17 +103,17 @@ try {
   await until(deck, 'mail', m => m.state === 'off');
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'my real password' }); assert.match((await pc2.next('err')).msg, /16/);
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'aaaabbbbccccdddd' });
-  assert.match((await until(pc2, 'gmail', m => m.state === 'refused')).why, /Invalid credentials/);
+  assert.match((await until(pc2, 'gmail', m => m.accounts[0]?.state === 'refused')).accounts[0].why, /Invalid credentials/);
   assert.equal(gmail.log.filter(c => c.startsWith('LOGIN')).length, 1, 'a refused password is not tried again');
   gmail.add('=?UTF-8?B?VGjhuqd5?= <thay@example.edu>', 'cu');
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'abcd efgh ijkl mnop' });
   let box = await until(deck, 'mail', m => m.unread === 1);
   assert.deepEqual([box.list[0].from, box.list[0].addr, box.list[0].subject], ['Thầy', 'thay@example.edu', 'cu']);
   gmail.add('Bank <bank@example.com>', '<img src=x onerror=alert(1)>');
-  assert.deepEqual(await deck.next('notify'), { t: 'notify', from: 'Bank', subject: '<img src=x onerror=alert(1)>', more: 0 }, 'only the mail that just came');
+  assert.deepEqual(await deck.next('notify'), { t: 'notify', from: 'Bank', subject: '<img src=x onerror=alert(1)>', more: 0, to: '' }, 'only the mail that just came');
   await until(deck, 'mail', m => m.unread === 2);
   gmail.drop(); gmail.add('Late <late@example.com>', 'while offline');
-  await until(pc2, 'gmail', m => m.state === 'offline');
+  await until(pc2, 'gmail', m => m.accounts[0].state === 'offline');
   assert.ok(gmail.log.every(c => !/SELECT|STORE|BODY\[|TEXT/.test(c)), 'nothing that could change the mailbox or read a mail');
   await quit(); app = start(); await up();
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token });
@@ -121,13 +121,22 @@ try {
   assert.equal(box.list[0].subject, 'while offline', 'the account survives a restart');
   const pc3 = open(PC); await pc3.ready;
   assert.ok(!JSON.stringify([await pc3.next('gmail'), await pc3.next('mail')]).includes(PASS), 'the password never comes back out');
-  pc3.send({ t: 'gmail', user: '' }); await until(pc3, 'gmail', m => m.state === 'off');
+  // A second account joins the same list; removing one leaves the other
+  pc3.send({ t: 'gmail', user: 'work@example.com', pass: PASS });
+  box = await until(deck, 'mail', m => m.unread === 6);
+  assert.deepEqual([...new Set(box.list.map(m => m.to))].sort(), ['me@example.com', 'work@example.com']);
+  deck.send({ t: 'gmail_off', user: 'me@example.com' }); assert.ok(await deck.next('err'), 'devices cannot remove an account');
+  await quit(); app = start(); await up();
+  deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token }); await until(deck, 'mail', m => m.unread === 6);
+  const pc4 = open(PC); await pc4.ready;
+  pc4.send({ t: 'gmail_off', user: 'ME@example.com' }); await until(deck, 'mail', m => m.unread === 3 && m.state === 'on');
+  pc4.send({ t: 'gmail_off', user: 'work@example.com' }); await until(pc4, 'gmail', m => !m.accounts.length);
   assert.equal((await until(deck, 'mail', m => m.state === 'off')).list.length, 0);
 
   // Removing a device cuts it off at once
-  const { list } = await pc3.next('devices');
+  const { list } = await pc4.next('devices');
   assert.equal(list[0].name, 'iPad'); assert.ok(!JSON.stringify(list).includes(token), 'tokens never leave the service');
-  pc3.send({ t: 'revoke', id: list[0].id });
+  pc4.send({ t: 'revoke', id: list[0].id });
   assert.ok(await deck.next('denied'));
   assert.equal(readFileSync(join(dir, 'devices.json'), 'utf8'), '[]');
   console.log('ok');

@@ -36,7 +36,7 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 ## Gmail
 
 1. Bật xác minh 2 bước cho tài khoản Google, rồi tạo **mật khẩu ứng dụng** tại https://myaccount.google.com/apppasswords.
-2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó.
+2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
 

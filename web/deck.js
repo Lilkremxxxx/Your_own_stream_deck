@@ -34,7 +34,7 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)}
 
 // Sample data; the Rust service will supply these.
 // Unread mail as the PC last reported it. `state`: off, wait, on, offline or refused.
-export const mail = { state: 'wait', unread: 0, list: [] };
+export const mail = { state: 'wait', unread: 0, bad: 0, list: [] };
 export function mailNote() {
   return { off: 'Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.', wait: 'Đang nối Gmail', refused: 'Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.',
     offline: 'Mất kết nối với Gmail, đang thử lại', on: mail.list.length ? '' : 'Không có thư chưa đọc' }[mail.state] || '';
@@ -201,6 +201,7 @@ export function paint(root) {
   });
   root.querySelectorAll('.t-mail').forEach(t => {
     const note = mailNote();
+    t.querySelector('em').classList.toggle('warn', mail.bad > 0);
     t.querySelector('em').textContent = mail.state === 'offline' ? 'Mất mạng' : mail.unread ? `${mail.unread} chưa đọc` : '';
     t.querySelectorAll('.row').forEach((r, i) => {
       const m = mail.list[i];

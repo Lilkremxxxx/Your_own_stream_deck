@@ -15,7 +15,8 @@ use native_tls::TlsConnector;
 const HOST: &str = "imap.gmail.com";
 /// Unread mail without the two noisy tabs. "Updates" stays: banks and alerts land there.
 const FILTER: &str = r#"UNSEEN X-GM-RAW "-category:promotions -category:social""#;
-const SHOWN: usize = 10;
+/// Per account, and for all of them together on the deck.
+pub const SHOWN: usize = 50;
 const NET: Duration = Duration::from_secs(20);
 /// Also how soon a mail read elsewhere disappears, and how soon a dead connection is noticed.
 const RECHECK: Duration = Duration::from_secs(60);

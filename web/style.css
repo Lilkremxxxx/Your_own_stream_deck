@@ -183,6 +183,7 @@ dialog article p, dialog article time { color: var(--dim); }
 .dots button[aria-pressed=true] { box-shadow: 0 0 0 2px #14282a, 0 0 0 4px var(--c); }
 .note { color: var(--dim); overflow-wrap: anywhere; }
 .note.warn { color: #ffc861; }
+.devs span { min-width: 0; overflow-wrap: anywhere; }
 .note a { color: #7fdcff; }
 #gmail .btn { margin: 12px 0; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 34px; cursor: pointer; }

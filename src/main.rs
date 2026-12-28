@@ -12,7 +12,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     process::exit,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, atomic::{AtomicU32, Ordering}, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -38,9 +38,9 @@ struct Device { id: String, name: String, token: String, online: u32 }
 #[derive(Clone)]
 enum Event { All(String), Pc(String) }
 
-/// `run` counts accounts, so a watcher that was replaced or disconnected can no longer speak.
+/// `run` is unique, so a watcher whose account was replaced or removed can no longer speak.
 #[derive(Default)]
-struct Gmail { run: u32, user: String, state: &'static str, why: String, unread: usize, list: Vec<mail::Mail> }
+struct Account { run: u32, user: String, state: &'static str, why: String, unread: usize, list: Vec<mail::Mail> }
 
 struct App {
     dir: PathBuf,
@@ -50,7 +50,7 @@ struct App {
     devices: Mutex<Vec<Device>>,
     pair: Mutex<Option<(String, Instant)>>,
     live: Mutex<win::State>,
-    gmail: Mutex<Gmail>,
+    gmail: Mutex<Vec<Account>>,
     running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
@@ -112,7 +112,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::new(Gmail { state: "off", ..Gmail::default() }),
+            gmail: Mutex::default(),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -120,7 +120,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         }
     });
     tokio::spawn(follow_lan(app.clone()));
-    if let Some((user, pass)) = win::secret(&app.secret_name()) { app.watch_gmail(user, pass, false); }
+    app.open_mail();
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
     axum::serve(nodelay(TcpListener::from_std(pc)?), router(Ctx { app, pc: true, hosts })).await
@@ -283,20 +283,36 @@ impl App {
         }
     }
 
-    /// One per data folder, so a test copy never touches the real password.
-    fn secret_name(&self) -> String {
-        format!("Deck Gmail {}", self.dir.display())
+    /// Named after the data folder, so a test copy never touches the real passwords.
+    fn secret_name(&self, user: &str) -> String {
+        format!("Deck Gmail {}|{}", self.dir.display(), user.to_lowercase())
     }
 
+    fn open_mail(self: &Arc<Self>) {
+        let old = format!("Deck Gmail {}", self.dir.display()); // from when there was a single account
+        for (name, user, pass) in win::secrets(&old) {
+            if name == old && win::set_secret(&self.secret_name(&user), &user, &pass).is_ok() { _ = win::forget_secret(&old); }
+            if name == old || name.starts_with(&format!("{old}|")) { self.watch_gmail(user, pass, false); }
+        }
+    }
+
+    /// All accounts as one inbox, newest first.
     fn mail_msg(&self) -> String {
-        let g = self.gmail.lock().unwrap();
-        let list: Vec<_> = g.list.iter().map(|m| json!({ "from": m.from, "addr": m.addr, "subject": m.subject, "at": m.at })).collect();
-        json!({ "t": "mail", "state": g.state, "unread": g.unread, "list": list }).to_string()
+        let all = self.gmail.lock().unwrap();
+        let state = ["on", "offline", "wait", "refused"].into_iter().find(|s| all.iter().any(|a| a.state == *s)).unwrap_or("off");
+        let several = all.len() > 1;
+        let mut list: Vec<_> = all.iter().flat_map(|a| a.list.iter().map(move |m| (m, if several { a.user.as_str() } else { "" }))).collect();
+        list.sort_by_key(|(m, _)| std::cmp::Reverse(m.at));
+        let list: Vec<_> = list.into_iter().take(mail::SHOWN)
+            .map(|(m, to)| json!({ "from": m.from, "addr": m.addr, "subject": m.subject, "at": m.at, "to": to })).collect();
+        let bad = all.iter().filter(|a| matches!(a.state, "offline" | "refused")).count();
+        json!({ "t": "mail", "state": state, "unread": all.iter().map(|a| a.unread).sum::<usize>(), "bad": bad, "list": list }).to_string()
     }
 
     fn gmail_msg(&self) -> String {
-        let g = self.gmail.lock().unwrap();
-        json!({ "t": "gmail", "state": g.state, "user": g.user, "why": g.why }).to_string()
+        let list: Vec<_> = self.gmail.lock().unwrap().iter()
+            .map(|a| json!({ "user": a.user, "state": a.state, "why": a.why, "unread": a.unread })).collect();
+        json!({ "t": "gmail", "accounts": list }).to_string()
     }
 
     fn tell_gmail(&self) {
@@ -305,11 +321,16 @@ impl App {
     }
 
     fn watch_gmail(self: &Arc<Self>, user: String, pass: String, new: bool) {
-        let run = {
-            let mut g = self.gmail.lock().unwrap();
-            *g = Gmail { run: g.run + 1, user: user.clone(), state: "wait", ..Gmail::default() };
-            g.run
-        };
+        static RUN: AtomicU32 = AtomicU32::new(0);
+        let run = RUN.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut all = self.gmail.lock().unwrap();
+            let account = Account { run, user: user.clone(), state: "wait", ..Account::default() };
+            match all.iter_mut().find(|a| a.user.eq_ignore_ascii_case(&user)) {
+                Some(a) => *a = account,
+                None => all.push(account),
+            }
+        }
         self.tell_gmail();
         let app = Arc::downgrade(self);
         let (u, p) = (user.clone(), pass.clone());
@@ -319,23 +340,26 @@ impl App {
     fn gmail_news(&self, run: u32, news: mail::News, save: Option<(&String, &String)>) -> bool {
         let mut banner = None;
         {
-            let mut g = self.gmail.lock().unwrap();
-            if g.run != run { return false; }
+            let mut all = self.gmail.lock().unwrap();
+            let several = all.len() > 1;
+            let Some(a) = all.iter_mut().find(|a| a.run == run) else { return false };
             match news {
                 mail::News::LoggedIn => {
-                    (g.state, g.why) = ("on", String::new());
+                    (a.state, a.why) = ("on", String::new());
                     // Stored only once Gmail has accepted it.
-                    if let Some(Err(e)) = save.map(|(u, p)| win::set_secret(&self.secret_name(), u, p)) {
-                        g.why = format!("Không lưu được mật khẩu, lần mở sau phải nhập lại: {e}");
+                    if let Some(Err(e)) = save.map(|(u, p)| win::set_secret(&self.secret_name(u), u, p)) {
+                        a.why = format!("Không lưu được mật khẩu, lần mở sau phải nhập lại: {e}");
                     }
                 }
                 mail::News::Inbox { unread, list, new } => {
-                    if new == 0 && g.unread == unread && g.list == list { return true; }
-                    banner = list.first().filter(|_| new > 0).map(|m| json!({ "t": "notify", "from": m.from, "subject": m.subject, "more": new - 1 }).to_string());
-                    (g.unread, g.list) = (unread, list);
+                    if new == 0 && a.unread == unread && a.list == list { return true; }
+                    let to = if several { a.user.as_str() } else { "" };
+                    banner = list.first().filter(|_| new > 0)
+                        .map(|m| json!({ "t": "notify", "from": m.from, "subject": m.subject, "more": new - 1, "to": to }).to_string());
+                    (a.unread, a.list) = (unread, list);
                 }
-                mail::News::Offline(why) => (g.state, g.why) = ("offline", why),
-                mail::News::Refused(why) => (g.state, g.why) = ("refused", why),
+                mail::News::Offline(why) => (a.state, a.why) = ("offline", why),
+                mail::News::Refused(why) => (a.state, a.why) = ("refused", why),
             }
         }
         self.tell_gmail();
@@ -343,17 +367,18 @@ impl App {
         true
     }
 
-    fn set_gmail(self: &Arc<Self>, user: &str, pass: &str) -> Result<(), String> {
-        let pass: String = pass.split_whitespace().collect();
-        if user.is_empty() {
-            {
-                let mut g = self.gmail.lock().unwrap();
-                *g = Gmail { run: g.run + 1, state: "off", ..Gmail::default() };
-                win::forget_secret(&self.secret_name())?;
-            }
-            self.tell_gmail();
-            return Ok(());
+    fn remove_gmail(&self, user: &str) -> Result<(), String> {
+        {
+            let mut all = self.gmail.lock().unwrap();
+            win::forget_secret(&self.secret_name(user))?;
+            all.retain(|a| !a.user.eq_ignore_ascii_case(user));
         }
+        self.tell_gmail();
+        Ok(())
+    }
+
+    fn add_gmail(self: &Arc<Self>, user: &str, pass: &str) -> Result<(), String> {
+        let pass: String = pass.split_whitespace().collect();
         if !user.contains('@') || user.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err("Địa chỉ Gmail chưa đúng".into());
         }
@@ -424,9 +449,10 @@ impl App {
                 Ok(())
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
-            "gmail" if pc => self.set_gmail(text("user").trim(), text("pass")),
+            "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
+            "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
-                _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0 }).to_string()));
+                _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0, "to": "" }).to_string()));
                 Ok(())
             }
             _ => Err("Lệnh không hợp lệ".into()),
