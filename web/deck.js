@@ -77,21 +77,82 @@ export function connect(on, token) {
   return send;
 }
 
-// Same row-major dense packing the browser's grid does, so the editor can refuse a layout that overflows.
-export function packs(items, cols, rows) {
-  const used = new Set();
-  return items.every(({ w, h }) => {
-    for (let y = 0; y + h <= rows; y++) for (let x = 0; x + w <= cols; x++) {
-      const cells = [];
-      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) cells.push(`${x + i},${y + j}`);
-      if (cells.some(c => used.has(c))) continue;
-      cells.forEach(c => used.add(c));
-      return true;
+// Columns and rows of the two grids. Each tile keeps its own cell in both: it.l on a wide screen, it.p on a tall one.
+export const SHAPES = { l: [6, 4], p: [4, 6] };
+
+// A cell for every tile, or null when they cannot all fit. Tiles stay where they are unless `hold` ({ id, at }), the tile
+// being dragged or resized, needs their cells; those move into the space it left, or else the nearest free one.
+export function arrange(items, shape, hold) {
+  const [cols, rows] = SHAPES[shape];
+  if (items.reduce((n, i) => n + i.w * i.h, 0) > cols * rows) return null;
+  const clamp = (v, max) => Math.min(Math.max(v, 0), max);
+  const inside = (it, at) => Array.isArray(at) && at.every(Number.isInteger) ? [clamp(at[0], cols - it.w), clamp(at[1], rows - it.h)] : null;
+  const mask = (it, [x, y]) => {
+    let m = 0;
+    for (let j = 0; j < it.h; j++) for (let i = 0; i < it.w; i++) m |= 1 << (y + j) * cols + x + i;
+    return m;
+  };
+  const home = items.map(it => inside(it, it[shape]));
+  const held = hold ? items.findIndex(i => i.id === hold.id) : -1;
+  const out = home.slice();
+  let start = 0, left = 0;
+  if (held >= 0) {
+    out[held] = inside(items[held], hold.at);
+    start = mask(items[held], out[held]);
+    if (home[held]) left = mask(items[held], home[held]) & ~start;
+  }
+  const slots = i => {
+    const it = items[i], pushed = home[i] && mask(it, home[i]) & start, list = [];
+    for (let y = 0; y + it.h <= rows; y++) for (let x = 0; x + it.w <= cols; x++) {
+      const m = mask(it, [x, y]);
+      const cost = !home[i] ? 0 : pushed && !(m & ~left) ? -1 : Math.abs(x - home[i][0]) + Math.abs(y - home[i][1]);
+      list.push({ at: [x, y], m, cost });
     }
-    return false;
+    return list.sort((a, b) => a.cost - b.cost);
+  };
+  const solve = (used, todo) => {
+    const options = todo.map(slots);
+    let budget = 20000;
+    const step = (used, k) => {
+      if (k === todo.length) return true;
+      for (const { at, m } of options[k]) {
+        if (used & m) continue;
+        if (--budget < 0) return false;
+        out[todo[k]] = at;
+        if (step(used | m, k + 1)) return true;
+      }
+      return false;
+    };
+    return step(used, 0);
+  };
+  let used = start;
+  const todo = [], rest = items.map((_, i) => i).filter(i => i !== held);
+  for (const i of rest) {
+    const m = home[i] && mask(items[i], home[i]);
+    if (!m || used & m) todo.push(i); else used |= m;
+  }
+  if (solve(used, todo)) return out;
+  // Too fragmented to leave the others alone: let everything move, largest first.
+  return solve(start, rest.sort((a, b) => items[b].w * items[b].h - items[a].w * items[a].h)) ? out : null;
+}
+
+// Slides tiles from where they are now to wherever `mutate` puts them; new ones pop in.
+export function flip(root, mutate, skip) {
+  const tiles = () => [...root.querySelectorAll('.tile')].filter(t => t.dataset.id !== skip);
+  const old = new Map(tiles().map(t => [t.dataset.id, t.getBoundingClientRect()]));
+  mutate();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const now = tiles();
+  if (!now.some(t => old.has(t.dataset.id))) return; // another page
+  now.forEach(t => t.getAnimations().forEach(a => a.id === 'flip' && a.cancel()));
+  const rects = now.map(t => t.getBoundingClientRect());
+  now.forEach((t, i) => {
+    const a = old.get(t.dataset.id), b = rects[i], opt = { id: 'flip', duration: 280, easing: 'cubic-bezier(.2, .9, .25, 1.12)' };
+    if (!a) t.animate([{ transform: 'scale(.6)', opacity: 0 }, {}], opt);
+    else if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.width - b.width) + Math.abs(a.height - b.height) > 1)
+      t.animate([{ transformOrigin: '0 0', transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.width / b.width}, ${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }], opt);
   });
 }
-export const fits = items => packs(items, 6, 4) && packs(items, 4, 6);
 
 const TYPE_ICON = { mic: 'mic', vol: 'volume', mail: 'mail', mini: 'server', media: 'play', folder: 'folder' };
 const meter = (k, name) => `<span class="meter" data-m="${k}"><span>${name}</span><i><b></b></i><em></em></span>`;
@@ -110,14 +171,17 @@ const inner = {
   },
 };
 
+const cell = (shape, [x, y]) => `--${shape}x:${x + 1};--${shape}y:${y + 1};`;
 export function renderGrid(root, pages, pageId, edit = false) {
-  root.innerHTML = pages[pageId].items.map(it => {
+  const { items } = pages[pageId], l = arrange(items, 'l'), p = arrange(items, 'p');
+  const free = edit ? 24 - items.reduce((n, i) => n + i.w * i.h, 0) : 0;
+  flip(root, () => { root.innerHTML = items.map((it, i) => {
     const tag = edit || it.type === 'vol' || it.type === 'media' ? 'div' : 'button';
     const role = edit ? `role="button" tabindex="0" draggable="true" aria-label="Sửa ${esc(it.label)}"`
       : it.type === 'vol' ? 'role="slider" tabindex="0" aria-label="Âm lượng" aria-valuemin="0" aria-valuemax="100"' : '';
     const color = (COLORS[it.color] || COLORS.white)[1];
-    return `<${tag} class="tile t-${it.type}" data-id="${esc(it.id)}" ${role} style="grid-area:span ${+it.h}/span ${+it.w};--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
-  }).join('');
+    return `<${tag} class="tile t-${it.type}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
+  }).join('') + '<span class="cell"></span>'.repeat(Math.max(0, free)); });
   paint(root);
 }
 

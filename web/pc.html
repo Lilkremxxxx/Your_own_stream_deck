@@ -34,10 +34,11 @@
 <dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
 
 <script type="module">
-import { connect, fits, renderGrid, paint, live, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { connect, arrange, flip, SHAPES, renderGrid, paint, live, icon, esc, PICKABLE, COLORS } from './deck.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
-let pages, page = 'home', sel = null, phone = false, undo = [], dragId = null;
+let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
+const shape = () => phone ? 'p' : 'l';
 
 const LIB = [
   ['key', 'Phím tắt', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
@@ -52,11 +53,19 @@ function toast(text) {
   $('toast').textContent = text; $('toast').classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2200);
 }
-// Every edit goes through here: refuse overflow, keep an undo step, tell open decks.
-function change(fn, redrawPanel = true) {
+// Writes down where every tile sits, so removing or moving one leaves the rest alone. False if they cannot all fit.
+function settle({ items }, hold = {}) {
+  const at = Object.keys(SHAPES).map(s => [s, arrange(items, s, hold[s])]);
+  if (!at.every(([, cells]) => cells)) return false;
+  for (const [s, cells] of at) items.forEach((it, i) => { it[s] = cells[i]; });
+  return true;
+}
+function load(fresh) { pages = fresh; Object.values(pages).forEach(p => settle(p)); if (!pages[page]) page = 'home'; }
+// Every edit goes through here: refuse overflow, keep an undo step, tell open decks. `hold` is the tile that gets its way.
+function change(fn, redrawPanel = true, hold) {
   const before = JSON.stringify(pages);
   fn();
-  if (!fits(pages[page].items)) { pages = JSON.parse(before); toast('Trang này không đủ chỗ. Xóa bớt nút hoặc dùng folder.'); draw(); return; }
+  if (!settle(pages[page], hold)) { pages = JSON.parse(before); toast('Trang này không đủ chỗ. Xóa bớt nút hoặc dùng folder.'); draw(); return; }
   undo.push(before);
   commit(redrawPanel);
 }
@@ -66,17 +75,18 @@ function commit(redrawPanel = true) {
   draw(redrawPanel);
 }
 function draw(redrawPanel = true) {
+  drag = null; grid.classList.remove('moving');
   renderGrid(grid, pages, page, true);
   grid.querySelector(`[data-id="${CSS.escape(sel || '')}"]`)?.setAttribute('aria-current', 'true');
   $('device').classList.toggle('phone', phone);
   $('undo').disabled = !undo.length;
   $('tabs').innerHTML = Object.entries(pages).map(([id, p]) => `<button data-page="${esc(id)}" aria-pressed="${id === page}">${esc(p.name)}</button>`).join('');
-  $('dev').innerHTML = `<button aria-pressed="${!phone}">iPad</button><button data-phone aria-pressed="${phone}">iPhone</button>`;
+  $('dev').innerHTML = `<button aria-pressed="${!phone}">Màn ngang</button><button data-phone aria-pressed="${phone}">Màn dọc</button>`;
   if (redrawPanel) drawPanel();
 }
 function drawPanel() {
   const it = current();
-  if (!it) { panel.innerHTML = '<h2>Chỉnh nút</h2><p class="note">Bấm vào một nút để sửa. Kéo nút để đổi chỗ.</p>'; return; }
+  if (!it) { panel.innerHTML = '<h2>Chỉnh nút</h2><p class="note">Bấm vào một nút để sửa. Kéo nút tới ô bất kỳ, ô trống được giữ nguyên. Màn ngang và màn dọc xếp riêng.</p>'; return; }
   const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'] }[it.type];
   panel.innerHTML = `<h2>Chỉnh nút</h2>
     ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>Tên</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
@@ -111,7 +121,7 @@ panel.onclick = e => {
   if (d.icon) change(() => { it.icon = d.icon; });
   else if (d.key) change(() => { it.hotkey = d.key; });
   else if (d.color) change(() => { it.color = d.color; });
-  else if (d.size) change(() => { [it.w, it.h] = d.size.split('x').map(Number); });
+  else if (d.size) change(() => { [it.w, it.h] = d.size.split('x').map(Number); }, true, { l: { id: sel, at: it.l }, p: { id: sel, at: it.p } });
   else if ('open' in d) { page = it.page; sel = null; draw(); }
   else if ('del' in d) change(() => {
     pages[page].items = pages[page].items.filter(i => i !== it); sel = null;
@@ -135,23 +145,58 @@ panel.addEventListener('keydown', e => {
 const pick = el => { sel = el.dataset.id; draw(); };
 grid.onclick = e => { const t = e.target.closest('.tile'); if (t) pick(t); };
 grid.onkeydown = e => { const t = e.target.closest('.tile'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(t); } };
-grid.ondragstart = e => { dragId = e.target.closest('.tile').dataset.id; e.dataTransfer.setData('text/plain', dragId); };
-grid.ondragover = e => { e.preventDefault(); const t = e.target.closest('.tile'); grid.querySelectorAll('.over').forEach(o => o !== t && o.classList.remove('over')); t?.classList.add('over'); };
-grid.ondrop = e => {
-  e.preventDefault();
-  const to = e.target.closest('.tile')?.dataset.id;
-  if (!to || to === dragId) return draw();
-  change(() => {
-    const a = pages[page].items, from = a.findIndex(i => i.id === dragId), dest = a.findIndex(i => i.id === to);
-    a.splice(dest, 0, a.splice(from, 1)[0]); sel = dragId;
-  });
+
+// Drag with pointer events: the browser's own drag and drop shows a dead ghost and cannot animate the others.
+grid.onpointerdown = e => {
+  const el = e.target.closest('.tile');
+  if (el && !e.button) drag = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, left: el.offsetLeft, top: el.offsetTop };
 };
+grid.onpointermove = e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y, { el } = drag, s = shape();
+  if (!drag.slot) {
+    if (Math.hypot(dx, dy) < 5) return;
+    grid.setPointerCapture(e.pointerId);
+    grid.classList.add('moving'); el.classList.add('lift');
+    drag.slot = Object.assign(document.createElement('span'), { className: 'slot' });
+    drag.start = drag.over = pages[page].items.find(i => i.id === drag.id)[s];
+    grid.append(drag.slot);
+    drag.slot.style.gridArea = getComputedStyle(el).gridArea;
+  }
+  const [cols, rows] = SHAPES[s], gap = parseFloat(getComputedStyle(grid).columnGap);
+  const over = [
+    drag.start[0] + Math.round(dx / ((grid.clientWidth + gap) / cols)),
+    drag.start[1] + Math.round(dy / ((grid.clientHeight + gap) / rows)),
+  ];
+  if (over.join() !== drag.over.join()) {
+    drag.over = over;
+    const cells = arrange(pages[page].items, s, { id: drag.id, at: over });
+    drag.slot.classList.toggle('no', !cells);
+    if (cells) {
+      drag.at = over;
+      flip(grid, () => pages[page].items.forEach((it, i) => {
+        const t = grid.querySelector(`[data-id="${CSS.escape(it.id)}"]`);
+        t.style.setProperty(`--${s}x`, cells[i][0] + 1); t.style.setProperty(`--${s}y`, cells[i][1] + 1);
+      }), drag.id);
+      drag.slot.style.gridArea = getComputedStyle(el).gridArea;
+    }
+  }
+  el.style.translate = `${drag.left + dx - el.offsetLeft}px ${drag.top + dy - el.offsetTop}px`;
+};
+grid.onpointerup = () => {
+  const d = drag;
+  if (!d?.slot) { drag = null; return; }
+  sel = d.id;
+  if (d.at && d.at.join() !== d.start.join()) change(() => {}, true, { [shape()]: { id: d.id, at: d.at } }); else draw();
+};
+grid.onpointercancel = () => { if (drag?.slot) draw(); drag = null; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && drag?.slot) draw(); });
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { page = b.dataset.page; sel = null; draw(); } };
 $('dev').onclick = e => { const b = e.target.closest('button'); if (b) { phone = 'phone' in b.dataset; draw(); } };
 $('undo').onclick = () => { pages = JSON.parse(undo.pop()); sel = null; commit(); };
 $('reset').onclick = async () => {
   const fresh = await (await fetch('/default.json')).json();
-  undo.push(JSON.stringify(pages)); pages = fresh; sel = null; commit();
+  undo.push(JSON.stringify(pages)); load(fresh); sel = null; commit();
 };
 $('ping').onclick = () => toast(send({ t: 'notify' }) ? 'Đã gửi tới các deck đang mở' : 'Mất kết nối với Deck');
 
@@ -172,7 +217,7 @@ $('qr').onclick = e => { if (e.target.closest('button')) $('qr').close(); };
 let known;
 const send = connect({
   status: ok => { document.querySelector('.pc').classList.toggle('off', !ok); if (!ok) toast('Mất kết nối với Deck, đang nối lại'); },
-  layout(m) { if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { pages = m.pages; if (!pages[page]) page = 'home'; draw(); } },
+  layout(m) { if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { load(m.pages); draw(); } },
   live(m) { Object.assign(live, m); paint(grid); },
   devices({ list }) {
     if (known !== undefined && list.length > known) { $('qr').close(); toast('Đã ghép thiết bị mới'); }
