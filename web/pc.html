@@ -29,8 +29,6 @@
       <button class="btn wide">Nối Gmail</button>
       <p class="note">Thêm bao nhiêu tài khoản cũng được. Đây không phải mật khẩu Gmail. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">Tạo mật khẩu ứng dụng</a>, tài khoản cần bật xác minh 2 bước.</p>
     </form>
-    <h2>Messenger, Instagram</h2>
-    <div id="chat"></div>
     <h2>Theo dõi máy khác</h2>
     <form id="machine">
       <p class="note" id="mNote"></p>
@@ -54,7 +52,7 @@
 <dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
 
 <script type="module">
-import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, chat, machine, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, machine, icon, esc, PICKABLE, COLORS } from './deck.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
 let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
@@ -64,7 +62,6 @@ const LIB = [
   ['key', 'Phím tắt, macro', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
   ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
   ['mini', 'Theo dõi máy khác', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
-  ['chat', 'Messenger, Instagram', 'chat', 2, 2],
 ];
 // Windows keeps these for itself, so they cannot be recorded by pressing them.
 const RESERVED = ['Alt + Tab', 'Win + Tab', 'Win + D', 'Win + L', 'Win + Shift + S', 'Alt + F4'];
@@ -285,17 +282,6 @@ function drawMachine(why) {
   $('mNote').textContent = why || { off: 'Chưa theo dõi máy nào', wait: 'Đang kết nối', on: 'Đang theo dõi', offline: 'Mất kết nối' }[machine.state];
   $('mNote').classList.toggle('warn', !!why);
 }
-function drawChat() {
-  const settings = '<button class="btn wide">Mở cài đặt thông báo</button>';
-  $('chat').innerHTML = {
-    wait: '<p class="note">Đang đọc thông báo Windows</p>',
-    denied: `<p class="note warn">Windows chưa cho Deck đọc thông báo. Vào Quyền riêng tư, mục Thông báo để cho phép.</p>${settings}`,
-    off: `<p class="note warn">Thông báo Windows đang tắt nên Deck không nhận được tin.</p>${settings}
-      <p class="note">Bật Thông báo, rồi bật thêm Không làm phiền nếu không muốn chúng hiện lên khi chơi game.</p>`,
-    on: '<p class="note">Đang chờ tin. Trình duyệt phải đang chạy, đã đăng nhập và cho phép trang Facebook, Instagram gửi thông báo.</p>',
-  }[chat.state];
-}
-$('chat').onclick = e => { if (e.target.closest('button')) send({ t: 'toast_settings' }); };
 $('auto').onchange = e => { if (!send({ t: 'autostart', on: e.target.checked })) e.target.checked = !e.target.checked; };
 $('pair').onclick = async () => {
   const r = await fetch('/pair-code', { method: 'POST' }).catch(() => null);
@@ -320,7 +306,6 @@ const send = connect({
     $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? 'Đang kết nối' : 'Ngoại tuyến'}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="Gỡ ${esc(d.name)}">Gỡ</button></div>`).join('') || '<p class="note">Chưa ghép máy nào.</p>';
   },
   mail(m) { Object.assign(mail, m); paint(grid); },
-  chat(m) { const was = chat.state; Object.assign(chat, m); paint(grid); if (was !== chat.state) drawChat(); },
   machine(m) { Object.assign(machine, m); paint(grid); },
   target(m) {
     // Refill the form only when the address itself changed, never while someone is typing.

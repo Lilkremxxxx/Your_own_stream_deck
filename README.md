@@ -30,7 +30,7 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 - `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
 - `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
 - `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
-- `src/mail.rs`, `src/chat.rs`, `src/machine.rs`: Gmail, thông báo Windows và máy khác.
+- `src/mail.rs`, `src/machine.rs`: Gmail và theo dõi máy khác.
 - `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
 
 Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa được.
@@ -41,16 +41,6 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
-
-## Messenger, Instagram
-
-Hai dịch vụ này không có API cho tài khoản cá nhân, nên Deck đọc thông báo mà chúng hiện trong Windows.
-
-1. Trên PC, mở Messenger hoặc Instagram trong Chrome hay Edge, đăng nhập và cho phép trang gửi thông báo. Trình duyệt phải đang chạy.
-2. Bật thông báo trong Windows: Settings → System → Notifications.
-3. Thêm nút **Messenger, Instagram** vào deck.
-
-Deck chỉ giữ thông báo của Messenger, Facebook và Instagram, bỏ qua mọi app khác. Người gửi và nội dung tin hiện trong thông báo được gửi xuống các thiết bị đã ghép.
 
 ## Theo dõi máy khác
 

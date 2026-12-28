@@ -252,18 +252,6 @@ pub fn forget_secret(name: &str) -> Result<()> {
     }
 }
 
-/// False when the user has switched Windows notifications off altogether.
-pub fn toasts_enabled() -> bool {
-    let (mut on, mut size) = (1u32, 4u32);
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications");
-    _ = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("ToastEnabled"), RRF_RT_REG_DWORD, None, Some((&raw mut on).cast()), Some(&mut size)) };
-    on != 0
-}
-
-pub fn open_notification_settings() {
-    unsafe { ShellExecuteW(None, w!("open"), w!("ms-settings:notifications"), None, None, SW_SHOWNORMAL) };
-}
-
 /// Text from outside, cut to size and without line breaks or control characters.
 pub fn one_line(s: &str, max: usize) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(max).collect::<String>().trim().to_owned()

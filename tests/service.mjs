@@ -69,8 +69,6 @@ try {
   assert.ok(await deck.next('layout'), 'a refused edit gets the real layout back');
   deck.send({ t: 'autostart', on: true }); assert.ok(await deck.next('err'), 'devices cannot change startup');
   deck.send({ t: 'machine', host: '127.0.0.1', port: '1' }); assert.ok(await deck.next('err'), 'devices cannot choose what the PC connects to');
-  deck.send({ t: 'toast_settings' }); assert.ok(await deck.next('err'), 'devices cannot open windows on the PC');
-  assert.ok(['on', 'off', 'denied', 'wait'].includes((await deck.next('chat')).state));
   deck.send({ t: 'revoke', id: 'x' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'missing' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'fgame' }); assert.ok(await deck.next('err'));
