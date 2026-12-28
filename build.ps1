@@ -9,7 +9,9 @@ if (-not (Test-Path $tool)) {
   New-Item -ItemType Directory -Force "$PSScriptRoot\tools" | Out-Null
   Copy-Item "$bin\llvm-ar.exe" $tool
 }
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-Cdlltool=$tool -Clinker=$bin\rust-lld.exe -Clinker-flavor=ld.lld"
+# The path prefixes keep the builder's user name out of the exe. The encoded form allows spaces in paths.
+$env:CARGO_ENCODED_RUSTFLAGS = "-Cdlltool=$tool", "-Clinker=$bin\rust-lld.exe", '-Clinker-flavor=ld.lld',
+  "--remap-path-prefix=$HOME=~", "--remap-path-prefix=$PSScriptRoot=deck" -join [char]0x1f
 $rest = @($args | Select-Object -Skip 1)
 cargo $args[0] --manifest-path "$PSScriptRoot\Cargo.toml" @rest
 $code = $LASTEXITCODE

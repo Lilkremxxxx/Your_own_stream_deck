@@ -2,26 +2,27 @@
 
 Biến iPad, iPhone và máy Android cũ thành Stream Deck cho PC Windows, qua mạng nhà.
 
-## Chạy
+## Tải về
 
-```powershell
-./build.ps1 build --release
-./target/release/deck.exe
-```
+1. Tải file zip mới nhất ở trang [Releases](https://github.com/Lilkremxxxx/Stream_deck_plug/releases), giải nén vào một folder cố định. Giữ `deck.exe` và `WebView2Loader.dll` cạnh nhau.
+2. Mở `deck.exe`. File chưa có chữ ký số nên Windows có thể cảnh báo; nếu bạn tin nguồn tải, bấm **More info → Run anyway**.
+3. Khi Windows hỏi về tường lửa, chọn **Allow** cho mạng riêng (Private), nếu không điện thoại và máy tính bảng sẽ không vào được.
+
+Cần Windows 11, hoặc Windows 10 có [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+## Dùng
 
 1. Cửa sổ Deck hiện ra để chỉnh nút. Đóng cửa sổ thì Deck thu xuống khay hệ thống và vẫn chạy; chuột phải vào icon khay để thoát.
-2. Bấm **Ghép thiết bị**, dùng camera của iPad, iPhone hoặc Android quét mã QR.
+2. Bấm **Ghép thiết bị**, dùng camera của iPad, iPhone hoặc Android quét mã QR. Thiết bị phải ở cùng mạng Wi-Fi với PC.
 3. Trên iPad hoặc iPhone: Chia sẻ → Thêm vào MH chính, để mở toàn màn hình. Xoay ngang được nếu khóa xoay đang tắt.
 4. Muốn Deck tự mở khi đăng nhập: bật **Tự chạy cùng Windows** trong cửa sổ Deck.
 
-Cần [rustup](https://rustup.rs). `build.ps1` tự lo phần link, không cần Visual Studio. Khi chép `deck.exe` đi nơi khác, chép kèm `WebView2Loader.dll` cạnh nó.
-
 ## Tường lửa
 
-Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Chạy lệnh này **trước khi mở Deck lần đầu**, trong PowerShell quyền admin tại folder dự án. Nếu Windows hỏi mà bạn bấm Hủy, nó có thể tạo luật chặn, và luật chặn thắng luật cho phép.
+Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Nếu lỡ bấm Cancel ở hộp hỏi, mở **Allow an app through Windows Firewall** và tích ô Private cho Deck. Hoặc tạo luật trước khi mở Deck lần đầu, trong PowerShell quyền admin tại folder chứa `deck.exe`:
 
 ```powershell
-New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Program "$PWD\target\release\deck.exe" -Action Allow
+New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Program "$PWD\deck.exe" -Action Allow
 ```
 
 ## Cách hoạt động
@@ -29,6 +30,7 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 - `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
 - `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
 - `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
+- `src/mail.rs`, `src/chat.rs`, `src/machine.rs`: Gmail, thông báo Windows và máy khác.
 - `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
 
 Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa được.
@@ -39,6 +41,31 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
+
+## Messenger, Instagram
+
+Hai dịch vụ này không có API cho tài khoản cá nhân, nên Deck đọc thông báo mà chúng hiện trong Windows.
+
+1. Trên PC, mở Messenger hoặc Instagram trong Chrome hay Edge, đăng nhập và cho phép trang gửi thông báo. Trình duyệt phải đang chạy.
+2. Bật thông báo trong Windows: Settings → System → Notifications.
+3. Thêm nút **Messenger, Instagram** vào deck.
+
+Deck chỉ giữ thông báo của Messenger, Facebook và Instagram, bỏ qua mọi app khác. Người gửi và nội dung tin hiện trong thông báo được gửi xuống các thiết bị đã ghép.
+
+## Theo dõi máy khác
+
+Xem CPU, RAM, swap và các dịch vụ của một máy khác, ví dụ mini PC hay server, chạy Windows, Linux hoặc macOS. Hai máy nối nhau qua [Tailscale](https://tailscale.com) hoặc cùng mạng nhà.
+
+1. Trên máy cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5) rồi chạy, thay bằng IP Tailscale của chính máy đó:
+
+   ```
+   pip install "glances[all]"
+   glances -w -B 100.x.y.z
+   ```
+
+2. Trong cửa sổ Deck, mục **Theo dõi máy khác**, nhập IP đó và cổng 61208. Muốn xem dịch vụ có đang chạy không thì thêm dạng `Web:80, API:3000`.
+
+Glances không hỏi mật khẩu, ai vào được địa chỉ đó đều xem được thông tin máy. Vì vậy hãy dùng `-B` với IP Tailscale, đừng dùng `0.0.0.0`. Deck chưa hỗ trợ Glances có đặt mật khẩu. "Đang chạy" nghĩa là cổng có trả lời, không phải dịch vụ không có lỗi.
 
 ## Macro
 
@@ -59,7 +86,14 @@ Bấm nút lần đầu là mở OBS và quay, bấm lần nữa là dừng quay
 - Nút mặt trời trên deck giữ màn hình luôn sáng khi Deck đang mở trên màn hình; nên cắm sạc. Sau khi mở lại Deck, chạm một lần bất kỳ để nó chạy tiếp.
 - Nếu router cấp địa chỉ mới cho PC, thiết bị phải ghép lại. Đặt IP cố định cho PC trong router để tránh.
 
-## Kiểm thử
+## Tự build
+
+Cần [rustup](https://rustup.rs), PowerShell 7 và Node.js (chỉ để kiểm thử). `build.ps1` tự lo phần link, không cần Visual Studio.
+
+```powershell
+./build.ps1 build --release   # target/release/deck.exe
+./package.ps1                 # file zip trong dist/
+```
 
 ```powershell
 ./build.ps1 test
