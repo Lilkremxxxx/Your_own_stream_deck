@@ -15,33 +15,61 @@
     <button class="btn" id="ping">Gửi thử thông báo</button>
     <a class="btn" href="index.html" target="_blank">Mở deck</a>
   </header>
-  <aside>
-    <h2>Thêm nút</h2>
-    <div class="lib" id="lib"></div>
-    <h2>Thiết bị</h2>
-    <div class="devs" id="devs"></div>
-    <button class="btn wide" id="pair">Ghép thiết bị</button>
-    <h2>Gmail</h2>
-    <div class="devs" id="mails"></div>
-    <form id="gmail">
-      <label class="field"><span>Thêm địa chỉ Gmail</span><input id="gUser" type="email" required autocomplete="off"></label>
-      <label class="field"><span>Mật khẩu ứng dụng (16 chữ)</span><input id="gPass" type="password" required autocomplete="off"></label>
-      <button class="btn wide">Nối Gmail</button>
-      <p class="note">Thêm bao nhiêu tài khoản cũng được. Đây không phải mật khẩu Gmail. <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">Tạo mật khẩu ứng dụng</a>, tài khoản cần bật xác minh 2 bước.</p>
-    </form>
-    <h2>Theo dõi máy khác</h2>
-    <form id="machine">
-      <p class="note" id="mNote"></p>
-      <label class="field"><span>IP hoặc tên máy trong Tailscale</span><input id="mHost" required autocomplete="off" spellcheck="false" placeholder="100.x.y.z"></label>
-      <label class="field"><span>Cổng Glances</span><input id="mPort" required inputmode="numeric" autocomplete="off" value="61208"></label>
-      <label class="field"><span>Dịch vụ cần xem (tên:cổng, không bắt buộc)</span><input id="mServices" autocomplete="off" spellcheck="false" placeholder="Web:80, API:3000"></label>
-      <button class="btn wide">Theo dõi</button>
-      <button class="btn wide" type="button" id="mStop" hidden>Ngừng theo dõi</button>
-      <p class="note">Máy kia cần chạy Glances: <code>glances -w -B IP-Tailscale-của-máy-đó</code></p>
-    </form>
-    <h2>Khởi động</h2>
-    <label class="check"><input type="checkbox" id="auto"> Tự chạy cùng Windows</label>
+  <aside id="side">
+    <div id="home">
+      <h2>Thêm nút</h2>
+      <div class="lib" id="lib"></div>
+      <h2>Kết nối</h2>
+      <nav class="lib menu" id="menu"></nav>
+      <h2>Khởi động</h2>
+      <label class="check"><input type="checkbox" id="auto"> Tự chạy cùng Windows</label>
+    </div>
+    <section data-sub="devices" hidden>
+      <button class="btn back">Quay lại</button>
+      <h2>Thiết bị</h2>
+      <div class="devs" id="devs"></div>
+      <button class="btn wide" id="pair">Ghép thiết bị</button>
+    </section>
+    <section data-sub="gmail" hidden>
+      <button class="btn back">Quay lại</button>
+      <h2>Gmail</h2>
+      <div class="devs" id="mails"></div>
+      <form id="gmail">
+        <label class="field"><span>Thêm địa chỉ Gmail</span><input id="gUser" type="email" required autocomplete="off"></label>
+        <label class="field"><span>Mật khẩu ứng dụng (16 chữ)</span><input id="gPass" type="password" required autocomplete="off"></label>
+        <button class="btn wide">Kiểm tra và thêm</button>
+        <p class="note" role="status"></p>
+      </form>
+      <details><summary>Lấy mật khẩu ứng dụng ở đâu?</summary>
+        <p class="note">Bật xác minh 2 bước cho tài khoản Google, rồi <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">tạo mật khẩu ứng dụng</a>. Đây không phải mật khẩu Gmail.</p></details>
+    </section>
+    <section data-sub="machine" hidden>
+      <button class="btn back">Quay lại</button>
+      <h2>Theo dõi máy khác</h2>
+      <div class="devs" id="mNow"></div>
+      <form id="mForm">
+        <label class="field"><span>Link hoặc IP của máy</span><input required autocomplete="off" spellcheck="false" placeholder="100.x.y.z"></label>
+        <button class="btn wide">Kiểm tra</button>
+        <p class="note" role="status"></p>
+        <button class="btn wide go" type="button" hidden>Thêm máy này</button>
+      </form>
+      <details id="mHelp"><summary>Máy kia cần gì?</summary>
+        <p class="note">Cài Glances rồi chạy, với IP Tailscale của chính máy đó:</p>
+        <p class="note"><code>pip install "glances[web]"</code></p><p class="note"><code>glances -w -B 100.x.y.z</code></p></details>
+      <div id="mServices" hidden>
+        <h2>Dịch vụ trên máy</h2>
+        <div class="devs" id="sNow"></div>
+        <form id="sForm">
+          <label class="field"><span>Link hoặc số cổng</span><input required autocomplete="off" spellcheck="false" placeholder="3000"></label>
+          <label class="field"><span>Tên (không bắt buộc)</span><input id="sName" maxlength="30" autocomplete="off" placeholder="Web"></label>
+          <button class="btn wide">Kiểm tra</button>
+          <p class="note" role="status"></p>
+          <button class="btn wide go" type="button" hidden>Thêm dịch vụ</button>
+        </form>
+      </div>
+    </section>
   </aside>
+  <div class="split" id="split" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="side" aria-label="Độ rộng thanh bên" title="Kéo để đổi độ rộng, bấm đúp để về mặc định"></div>
   <section class="stage">
     <div class="tools"><div class="seg" id="tabs"></div><div class="seg" id="dev"></div></div>
     <div class="fit"><div class="device" id="device"><div class="grid" id="grid"></div></div></div>
@@ -264,24 +292,88 @@ let gmail;
 function drawGmail() {
   $('mails').innerHTML = gmail.accounts.map(({ user, state, why, unread }) => {
     const note = { wait: 'Đang đăng nhập', on: why || `Đang nhận thư, ${unread} chưa đọc`, offline: `Mất kết nối, đang thử lại. ${why}`, refused: `Gmail từ chối: ${why}` }[state];
-    return `<div><span><b>${esc(user)}</b><small class="${state === 'on' && !why || state === 'wait' ? '' : 'warn'}">${esc(note)}</small></span><button class="btn" data-user="${esc(user)}" aria-label="Ngắt ${esc(user)}">Ngắt</button></div>`;
+    return row(user, note, state === 'on' && !why || state === 'wait', user, 'Ngắt');
   }).join('');
 }
+const row = (name, note, ok, key, act) => `<div><span><b>${esc(name)}</b><small class="${ok ? '' : 'warn'}">${esc(note)}</small></span><button class="btn" data-key="${esc(key)}" aria-label="${act} ${esc(name)}">${act}</button></div>`;
+const onRow = (id, act) => { $(id).onclick = e => { const b = e.target.closest('button'); if (b) act(b.dataset.key); }; };
+onRow('mails', user => send({ t: 'gmail_off', user }));
+const say = (form, text, ok) => { const n = form.querySelector('[role=status]'); n.textContent = text; n.classList.toggle('warn', ok === false); n.classList.toggle('good', ok === true); };
 $('gmail').onsubmit = e => {
   e.preventDefault();
-  if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) $('gPass').value = '';
+  if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) { $('gPass').value = ''; say($('gmail'), 'Đang đăng nhập'); }
 };
-$('mails').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'gmail_off', user: b.dataset.user }); };
-$('machine').onsubmit = e => {
-  e.preventDefault();
-  send({ t: 'machine', host: $('mHost').value, port: $('mPort').value, services: $('mServices').value });
-};
-$('mStop').onclick = () => send({ t: 'machine', host: '' });
-let target;
-function drawMachine(why) {
-  $('mNote').textContent = why || { off: 'Chưa theo dõi máy nào', wait: 'Đang kết nối', on: 'Đang theo dõi', offline: 'Mất kết nối' }[machine.state];
-  $('mNote').classList.toggle('warn', !!why);
+// A link is tried first; the button that adds it only appears once it answered, and goes away when the link is edited.
+function checker(form, kind, add) {
+  const link = form.querySelector('input'), go = form.querySelector('.go');
+  const clear = () => { say(form, ''); go.hidden = true; };
+  form.onsubmit = e => { e.preventDefault(); go.hidden = true; if (send({ t: 'check', kind, link: link.value })) say(form, 'Đang kiểm tra'); };
+  link.oninput = clear;
+  go.onclick = () => { if (add(link.value)) { form.reset(); clear(); } };
+  return m => { if (m.for === link.value) { say(form, m.text, m.ok); go.hidden = !m.ok; if (m.ok) go.focus(); } };
 }
+const checked = {
+  machine: checker($('mForm'), 'machine', link => send({ t: 'machine', link })),
+  service: checker($('sForm'), 'service', link => send({ t: 'service', link, name: $('sName').value })),
+  gmail(m) { say($('gmail'), m.text, m.ok); if (m.ok) $('gUser').value = ''; },
+};
+let watched = {};
+function drawMachine() {
+  const { target, why } = watched, on = machine.state === 'on';
+  $('mForm').hidden = $('mHelp').hidden = !!target;
+  $('mServices').hidden = !target;
+  $('mNow').innerHTML = target ? row(target.link, on ? `CPU ${machine.cpu}%, RAM ${machine.ram}%, Swap ${machine.swap}%` : why || 'Đang kết nối', !why, '', 'Bỏ') : '';
+  $('sNow').innerHTML = (target?.services ?? []).map((s, i) => {
+    const up = machine.services[i]?.ok;
+    return row(s.name, up == null ? 'Đang kiểm tra' : up ? 'Đang chạy' : 'Không trả lời', up !== false, s.link, 'Bỏ');
+  }).join('');
+}
+onRow('mNow', () => send({ t: 'machine_off' }));
+onRow('sNow', link => send({ t: 'service_off', link }));
+
+// The sidebar: a menu, and one page per connection.
+let online = 0, paired = 0;
+function drawMenu() {
+  const bad = mail.bad > 0, n = gmail?.accounts.length ?? 0;
+  const rows = [
+    ['devices', 'devices', 'Thiết bị', paired ? `${online}/${paired} đang kết nối` : 'Chưa ghép máy nào', false],
+    ['gmail', 'mail', 'Gmail', n ? bad ? `${mail.bad} tài khoản lỗi` : `${n} tài khoản` : 'Chưa nối', bad],
+    ['machine', 'server', 'Theo dõi máy khác', { off: 'Chưa thêm', wait: 'Đang kết nối', on: 'Đang theo dõi', offline: 'Mất kết nối' }[machine.state], machine.state === 'offline'],
+  ];
+  const html = rows.map(([id, ic, name, note, warn]) => `<button data-open="${id}">${icon(ic)}<span>${name}<small class="${warn ? 'warn' : ''}">${note}</small></span></button>`).join('');
+  if (html !== drawMenu.last) { const at = document.activeElement?.dataset.open; $('menu').innerHTML = drawMenu.last = html; if (at) $('menu').querySelector(`[data-open=${at}]`).focus(); }
+}
+let sub = null, homeScroll = 0;
+function openSub(id) {
+  const from = sub;
+  if (!from) homeScroll = $('side').scrollTop;
+  sub = id;
+  $('home').hidden = !!id;
+  $('side').querySelectorAll('[data-sub]').forEach(s => { s.hidden = s.dataset.sub !== id; });
+  $('side').scrollTop = id ? 0 : homeScroll;
+  (id ? $('side').querySelector(`[data-sub=${id}] .back`) : $('menu').querySelector(`[data-open=${from}]`)).focus({ preventScroll: true });
+}
+$('menu').onclick = e => { const b = e.target.closest('button'); if (b) openSub(b.dataset.open); };
+$('side').querySelectorAll('.back').forEach(b => { b.onclick = () => openSub(null); });
+$('side').onkeydown = e => { if (e.key === 'Escape' && sub) openSub(null); };
+
+const SIDE = { min: 200, max: 560, usual: 260 };
+let side = SIDE.usual;
+function setSide(w) {
+  // Leaves the deck preview and the right panel enough room.
+  side = Math.round(Math.max(SIDE.min, Math.min(w, SIDE.max, Math.max(innerWidth, 980) - 648)));
+  document.querySelector('.pc').style.setProperty('--side', `${side}px`);
+  $('split').ariaValueNow = side; $('split').ariaValueMin = SIDE.min; $('split').ariaValueMax = SIDE.max;
+}
+const keepSide = () => localStorage.setItem('side', side);
+const wanted = () => +localStorage.getItem('side') || SIDE.usual;
+setSide(wanted());
+addEventListener('resize', () => setSide(wanted()));
+$('split').onpointerdown = e => { e.preventDefault(); $('split').setPointerCapture(e.pointerId); };
+$('split').onpointermove = e => { if ($('split').hasPointerCapture(e.pointerId)) setSide(e.clientX); };
+$('split').onlostpointercapture = keepSide;
+$('split').ondblclick = () => { setSide(SIDE.usual); keepSide(); };
+$('split').onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key]; if (d) { e.preventDefault(); setSide(side + d); keepSide(); } };
 $('auto').onchange = e => { if (!send({ t: 'autostart', on: e.target.checked })) e.target.checked = !e.target.checked; };
 $('pair').onclick = async () => {
   const r = await fetch('/pair-code', { method: 'POST' }).catch(() => null);
@@ -302,21 +394,16 @@ const send = connect({
   live(m) { Object.assign(live, m); paint(grid); },
   devices({ list }) {
     if (known !== undefined && list.length > known) { $('qr').close(); toast('Đã ghép thiết bị mới'); }
-    known = list.length;
+    known = paired = list.length;
+    online = list.filter(d => d.online).length;
+    drawMenu();
     $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? 'Đang kết nối' : 'Ngoại tuyến'}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="Gỡ ${esc(d.name)}">Gỡ</button></div>`).join('') || '<p class="note">Chưa ghép máy nào.</p>';
   },
-  mail(m) { Object.assign(mail, m); paint(grid); },
-  machine(m) { Object.assign(machine, m); paint(grid); },
-  target(m) {
-    // Refill the form only when the address itself changed, never while someone is typing.
-    if (JSON.stringify(m.target) !== target) {
-      target = JSON.stringify(m.target);
-      $('mHost').value = m.target?.host ?? ''; $('mPort').value = m.target?.port ?? '61208'; $('mServices').value = m.target?.services ?? '';
-      $('mStop').hidden = !m.target;
-    }
-    drawMachine(m.why);
-  },
-  gmail(m) { if (JSON.stringify(m) !== JSON.stringify(gmail)) { gmail = m; drawGmail(); } },
+  mail(m) { Object.assign(mail, m); paint(grid); drawMenu(); },
+  machine(m) { Object.assign(machine, m); paint(grid); drawMachine(); drawMenu(); },
+  target(m) { watched = m; drawMachine(); },
+  gmail(m) { if (JSON.stringify(m) !== JSON.stringify(gmail)) { gmail = m; drawGmail(); drawMenu(); } },
+  checked: m => checked[m.kind](m),
   autostart: m => { $('auto').checked = m.on; },
   err: m => toast(m.msg),
 });

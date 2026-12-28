@@ -28,6 +28,7 @@ use axum::{
     serve::ListenerExt,
 };
 use serde_json::{Value, json};
+use machine::Place;
 use tao::event_loop::EventLoopProxy;
 use tokio::{net::TcpListener, sync::{broadcast, oneshot}, task::JoinHandle, time::{sleep, sleep_until, timeout}};
 
@@ -127,7 +128,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     });
     tokio::spawn(follow_lan(app.clone()));
     app.open_mail();
-    if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::parse(&v).ok()) { app.watch_machine(t); }
+    if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::from_json(&v)) { app.watch_machine(t); }
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
     axum::serve(nodelay(TcpListener::from_std(pc)?), router(Ctx { app, pc: true, hosts })).await
@@ -362,20 +363,41 @@ impl App {
         });
     }
 
-    fn set_machine(self: &Arc<Self>, v: &Value) -> Result<(), String> {
+    /// `None` stops watching.
+    fn set_machine(self: &Arc<Self>, target: Option<machine::Target>) -> Result<(), String> {
         let path = self.dir.join("machine.json");
-        if v["host"] == "" {
-            if path.exists() { fs::remove_file(&path).map_err(|e| format!("Không xóa được: {e}"))?; }
-            let mut m = self.machine.lock().unwrap();
-            *m = Machine { run: m.run + 1, ..Machine::default() };
-            drop(m);
-            self.tell_machine();
+        if let Some(t) = target {
+            save(&path, &t.json())?;
+            self.watch_machine(t);
             return Ok(());
         }
-        let target = machine::Target::parse(v)?;
-        save(&path, &target.json())?;
-        self.watch_machine(target);
+        if path.exists() { fs::remove_file(&path).map_err(|e| format!("Không xóa được: {e}"))?; }
+        {
+            let mut m = self.machine.lock().unwrap();
+            *m = Machine { run: m.run + 1, ..Machine::default() };
+        }
+        self.tell_machine();
         Ok(())
+    }
+
+    fn target(&self) -> Result<machine::Target, String> {
+        self.machine.lock().unwrap().target.clone().ok_or("Chưa thêm máy nào".into())
+    }
+
+    /// Tries a link before it is added, away from the server's only thread, and answers the PC with `checked`.
+    fn check(self: &Arc<Self>, kind: &str, link: &str) {
+        let place = if kind == "service" { self.target().and_then(|t| Place::service(link, &t.at)) } else { Place::machine(link) };
+        let (app, kind, link) = (self.clone(), kind.to_owned(), link.to_owned());
+        thread::spawn(move || {
+            let answer = place.and_then(|p| if kind == "service" { p.check_port() } else { p.check_load() });
+            app.checked(&kind, &link, answer);
+        });
+    }
+
+    fn checked(&self, kind: &str, what: &str, answer: Result<String, String>) {
+        let ok = answer.is_ok();
+        let text = answer.unwrap_or_else(|e| e);
+        _ = self.bus.send(Event::Pc(json!({ "t": "checked", "kind": kind, "for": what, "ok": ok, "text": text }).to_string()));
     }
 
     fn gmail_msg(&self) -> String {
@@ -407,7 +429,7 @@ impl App {
     }
 
     fn gmail_news(&self, run: u32, news: mail::News, save: Option<(&String, &String)>) -> bool {
-        let mut banner = None;
+        let (mut banner, mut answer) = (None, None);
         {
             let mut all = self.gmail.lock().unwrap();
             let several = all.len() > 1;
@@ -415,6 +437,7 @@ impl App {
             match news {
                 mail::News::LoggedIn => {
                     (a.state, a.why) = ("on", String::new());
+                    answer = Some(Ok("Đã thêm".into()));
                     // Stored only once Gmail has accepted it.
                     if let Some(Err(e)) = save.map(|(u, p)| win::set_secret(&self.secret_name(u), u, p)) {
                         a.why = format!("Không lưu được mật khẩu, lần mở sau phải nhập lại: {e}");
@@ -427,11 +450,20 @@ impl App {
                         .map(|m| json!({ "t": "notify", "from": m.from, "subject": m.subject, "more": new - 1, "to": to }).to_string());
                     (a.unread, a.list) = (unread, list);
                 }
-                mail::News::Offline(why) => (a.state, a.why) = ("offline", why),
-                mail::News::Refused(why) => (a.state, a.why) = ("refused", why),
+                mail::News::Offline(why) => {
+                    answer = Some(Err("Chưa nối được tới Gmail, Deck sẽ tự thử lại".into()));
+                    (a.state, a.why) = ("offline", why);
+                }
+                mail::News::Refused(why) => {
+                    answer = Some(Err(format!("Gmail từ chối: {why}")));
+                    (a.state, a.why) = ("refused", why);
+                    // A new account is only kept once it works, unless it is a new password for one already here.
+                    if save.is_some_and(|(u, _)| win::secrets(&self.secret_name(u)).is_empty()) { all.retain(|a| a.run != run); }
+                }
             }
         }
         self.tell_gmail();
+        if let (Some((user, _)), Some(answer)) = (save, answer) { self.checked("gmail", user, answer); }
         if let Some(b) = banner { _ = self.bus.send(Event::All(b)); }
         true
     }
@@ -519,7 +551,22 @@ impl App {
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
-            "machine" if pc => self.set_machine(&m),
+            "check" if pc => { self.check(text("kind"), text("link")); Ok(()) }
+            "machine" if pc => {
+                let services = self.target().map(|t| t.services).unwrap_or_default();
+                self.set_machine(Some(machine::Target { at: Place::machine(text("link"))?, services }))
+            }
+            "machine_off" if pc => self.set_machine(None),
+            "service" if pc => {
+                let mut t = self.target()?;
+                t.add(text("name"), Place::service(text("link"), &t.at)?)?;
+                self.set_machine(Some(t))
+            }
+            "service_off" if pc => {
+                let mut t = self.target()?;
+                t.services.retain(|s| s.1.to_string() != text("link"));
+                self.set_machine(Some(t))
+            }
             "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
                 _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0, "to": "" }).to_string()));

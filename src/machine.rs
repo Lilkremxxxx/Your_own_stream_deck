@@ -14,8 +14,15 @@ const EVERY: Duration = Duration::from_secs(3);
 const PATIENCE: Duration = Duration::from_secs(4);
 const MAX_REPLY: usize = 256 * 1024;
 
+const GLANCES: u16 = 61208;
+const MAX_SERVICES: usize = 12;
+
+/// Somewhere to connect to.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Target { pub host: String, pub port: u16, pub services: Vec<(String, u16)> }
+pub struct Place { host: String, port: u16 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target { pub at: Place, pub services: Vec<(String, Place)> }
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Load { pub cpu: f64, pub ram: f64, pub swap: f64 }
@@ -24,27 +31,69 @@ pub struct Load { pub cpu: f64, pub ram: f64, pub swap: f64 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct News { pub load: Result<Load, String>, pub services: Vec<bool> }
 
-impl Target {
-    /// `{host, port, services: "Web:80, 3000"}` as typed on the PC, and as kept on disk.
-    pub fn parse(v: &Value) -> Result<Self, String> {
-        let host = v["host"].as_str().unwrap_or("").trim().trim_matches(['[', ']']);
-        if host.is_empty() || host.len() > 253 || !host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) {
-            return Err("Địa chỉ chưa đúng. Nhập IP hoặc tên máy trong Tailscale, không kèm http://".into());
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.host.contains(':') { write!(f, "[{}]:{}", self.host, self.port) } else { write!(f, "{}:{}", self.host, self.port) }
+    }
+}
+
+impl Place {
+    /// A computer running Glances: `100.64.0.9`, `mini:61208` or the whole link from a browser.
+    pub fn machine(link: &str) -> Result<Self, String> { Self::parse(link, |_| GLANCES) }
+
+    /// A service: a link, or just a port on the watched computer.
+    pub fn service(link: &str, machine: &Self) -> Result<Self, String> {
+        match link.trim().parse() {
+            Ok(port) if port > 0 => Ok(Self { host: machine.host.clone(), port }),
+            _ => Self::parse(link, |https| if https { 443 } else { 80 }),
         }
-        let port = |s: &str| s.trim().parse().ok().filter(|p| *p > 0).ok_or(format!("Cổng \"{}\" chưa đúng", one_line(s, 20)));
-        let services = v["services"].as_str().unwrap_or("").split(',').filter(|s| !s.trim().is_empty()).map(|s| {
-            let (name, p) = s.rsplit_once(':').unwrap_or(("", s));
-            let p = port(p)?;
-            let name = one_line(name.trim(), 30);
-            Ok((if name.is_empty() { format!("Cổng {p}") } else { name }, p))
-        }).collect::<Result<Vec<_>, String>>()?;
-        if services.len() > 12 { return Err("Tối đa 12 dịch vụ".into()); }
-        Ok(Self { host: host.into(), port: port(v["port"].as_str().unwrap_or(""))?, services })
+    }
+
+    fn parse(link: &str, usual: impl Fn(bool) -> u16) -> Result<Self, String> {
+        let link = link.trim();
+        let (scheme, rest) = link.split_once("://").unwrap_or(("http", link));
+        let place = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let (host, port) = match place.strip_prefix('[').and_then(|p| p.split_once(']')) {
+            Some((host, port)) => (host, port.strip_prefix(':')),
+            // More than one colon without brackets is an IPv6 address on its own.
+            None => place.split_once(':').filter(|(_, p)| !p.contains(':')).map_or((place, None), |(h, p)| (h, Some(p))),
+        };
+        let port = port.map_or(Some(usual(scheme.eq_ignore_ascii_case("https"))), |p| p.parse().ok().filter(|p| *p > 0));
+        match port {
+            Some(port) if !host.is_empty() && host.len() <= 253 && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) => Ok(Self { host: host.into(), port }),
+            _ => Err("Link chưa đúng. Ví dụ: 100.64.0.9 hoặc http://100.64.0.9:61208".into()),
+        }
+    }
+
+    /// What "Kiểm tra" says about a computer.
+    pub fn check_load(&self) -> Result<String, String> {
+        load(self).map(|l| format!("Kết nối tốt. CPU {}%, RAM {}%", l.cpu, l.ram))
+    }
+
+    pub fn check_port(&self) -> Result<String, String> {
+        connect(self).map(|_| format!("{self} có trả lời")).map_err(|_| format!("{self} không trả lời"))
+    }
+}
+
+impl Target {
+    pub fn from_json(v: &Value) -> Option<Self> {
+        let at = Place::machine(v["link"].as_str()?).ok()?;
+        let services = v["services"].as_array()?.iter()
+            .filter_map(|s| Some((s["name"].as_str()?.to_owned(), Place::service(s["link"].as_str()?, &at).ok()?))).collect();
+        Some(Self { at, services })
     }
 
     pub fn json(&self) -> Value {
-        let services: Vec<_> = self.services.iter().map(|(n, p)| format!("{n}:{p}")).collect();
-        json!({ "host": self.host, "port": self.port.to_string(), "services": services.join(", ") })
+        let services: Vec<_> = self.services.iter().map(|(name, at)| json!({ "name": name, "link": at.to_string() })).collect();
+        json!({ "link": self.at.to_string(), "services": services })
+    }
+
+    pub fn add(&mut self, name: &str, at: Place) -> Result<(), String> {
+        if self.services.iter().any(|s| s.1 == at) { return Err("Dịch vụ này đã có".into()); }
+        if self.services.len() >= MAX_SERVICES { return Err(format!("Tối đa {MAX_SERVICES} dịch vụ")); }
+        let name = one_line(name.trim(), 30);
+        self.services.push((if name.is_empty() { at.to_string() } else { name }, at));
+        Ok(())
     }
 }
 
@@ -53,16 +102,16 @@ pub fn watch(target: Target, tell: impl Fn(News) -> bool + Send + 'static) {
     thread::spawn(move || loop {
         let start = Instant::now();
         let news = thread::scope(|s| {
-            let up: Vec<_> = target.services.iter().map(|(_, p)| s.spawn(|| connect(&target.host, *p).is_ok())).collect();
-            News { load: load(&target), services: up.into_iter().map(|t| t.join().unwrap_or(false)).collect() }
+            let up: Vec<_> = target.services.iter().map(|(_, at)| s.spawn(|| connect(at).is_ok())).collect();
+            News { load: load(&target.at), services: up.into_iter().map(|t| t.join().unwrap_or(false)).collect() }
         });
         if !tell(news) { return; }
         thread::sleep(EVERY.saturating_sub(start.elapsed()).max(Duration::from_secs(1)));
     });
 }
 
-fn connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
-    let all: Vec<SocketAddr> = (host, port).to_socket_addrs()?.take(2).collect();
+fn connect(at: &Place) -> std::io::Result<TcpStream> {
+    let all: Vec<SocketAddr> = (at.host.as_str(), at.port).to_socket_addrs()?.take(2).collect();
     let mut last = ErrorKind::AddrNotAvailable.into();
     for a in all {
         match TcpStream::connect_timeout(&a, PATIENCE) { Ok(s) => return Ok(s), Err(e) => last = e }
@@ -70,7 +119,7 @@ fn connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
     Err(last)
 }
 
-fn load(t: &Target) -> Result<Load, String> {
+fn load(t: &Place) -> Result<Load, String> {
     let get = |api| ask(t, &format!("/api/{api}/quicklook")).map_err(|e| match e.kind() {
         ErrorKind::ConnectionRefused => format!("Máy này đang bật nhưng Glances không chạy ở cổng {}", t.port),
         ErrorKind::TimedOut | ErrorKind::WouldBlock => "Không thấy máy này trả lời. Kiểm tra Tailscale ở cả hai máy.".into(),
@@ -82,12 +131,11 @@ fn load(t: &Target) -> Result<Load, String> {
 }
 
 /// HTTP/1.0, so the reply is never chunked and ends when the other side hangs up.
-fn ask(t: &Target, path: &str) -> std::io::Result<Vec<u8>> {
+fn ask(t: &Place, path: &str) -> std::io::Result<Vec<u8>> {
     let until = Instant::now() + PATIENCE;
-    let mut s = connect(&t.host, t.port)?;
+    let mut s = connect(t)?;
     s.set_write_timeout(Some(PATIENCE))?;
-    let host = if t.host.contains(':') { format!("[{}]", t.host) } else { t.host.clone() };
-    write!(s, "GET {path} HTTP/1.0\r\nHost: {host}:{}\r\nAccept: application/json\r\nConnection: close\r\n\r\n", t.port)?;
+    write!(s, "GET {path} HTTP/1.0\r\nHost: {t}\r\nAccept: application/json\r\nConnection: close\r\n\r\n")?;
     let (mut all, mut part) = (vec![], [0; 4096]);
     loop {
         let left = until.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or(ErrorKind::TimedOut)?;
@@ -120,15 +168,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn addresses() {
-        let t = |host: &str, port: &str, services: &str| Target::parse(&json!({ "host": host, "port": port, "services": services }));
-        let ok = t(" 100.64.0.9 ", "61208", "Web:80, 3000,").unwrap();
-        assert_eq!(ok, Target { host: "100.64.0.9".into(), port: 61208, services: vec![("Web".into(), 80), ("Cổng 3000".into(), 3000)] });
-        assert_eq!(Target::parse(&ok.json()), Ok(ok));
-        assert_eq!(t("[fd7a::1]", "1", "").unwrap().host, "fd7a::1");
-        for (h, p, s) in [("", "1", ""), ("http://a", "1", ""), ("a\r\nX: y", "1", ""), ("a", "0", ""), ("a", "70000", ""), ("a", "", ""), ("a", "1", "Web"), ("a", "1", "Web:x")] {
-            assert!(t(h, p, s).is_err(), "{h:?} {p} {s}");
+    fn links() {
+        let m = |s: &str| Place::machine(s).map(|p| p.to_string());
+        for (link, want) in [(" 100.64.0.9 ", "100.64.0.9:61208"), ("http://mini:1234/api/4?x#y", "mini:1234"), ("mini.tail1.ts.net", "mini.tail1.ts.net:61208"), ("fd7a::1", "[fd7a::1]:61208"), ("http://[fd7a::1]:80/", "[fd7a::1]:80")] {
+            assert_eq!(m(link).as_deref(), Ok(want));
         }
+        for bad in ["", "http://", "a b", "a\r\nX: y", "a:0", "a:70000", "a:", "me@host", "[::1"] { assert!(m(bad).is_err(), "{bad:?}"); }
+
+        let at = Place::machine("mini").unwrap();
+        let s = |s: &str| Place::service(s, &at).map(|p| p.to_string());
+        assert_eq!([s("3000"), s("https://example.com/x"), s("http://example.com"), s("other:81")].map(Result::unwrap), ["mini:3000", "example.com:443", "example.com:80", "other:81"]);
+        let mut t = Target { at: at.clone(), services: vec![] };
+        t.add(" Web\n", Place::service("80", &at).unwrap()).unwrap();
+        assert!(t.add("again", Place::service("mini:80", &at).unwrap()).is_err());
+        assert_eq!(Target::from_json(&t.json()), Some(t));
     }
 
     #[test]

@@ -68,7 +68,7 @@ try {
   deck.send({ t: 'layout', pages }); assert.ok(await deck.next('err'), 'devices cannot edit the layout');
   assert.ok(await deck.next('layout'), 'a refused edit gets the real layout back');
   deck.send({ t: 'autostart', on: true }); assert.ok(await deck.next('err'), 'devices cannot change startup');
-  deck.send({ t: 'machine', host: '127.0.0.1', port: '1' }); assert.ok(await deck.next('err'), 'devices cannot choose what the PC connects to');
+  for (const t of ['check', 'machine', 'machine_off', 'service', 'service_off']) { deck.send({ t, kind: 'machine', link: '127.0.0.1:1' }); assert.ok(await deck.next('err'), `devices cannot ${t}`); }
   deck.send({ t: 'revoke', id: 'x' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'missing' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'fgame' }); assert.ok(await deck.next('err'));
@@ -105,7 +105,8 @@ try {
   await until(deck, 'mail', m => m.state === 'off');
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'my real password' }); assert.match((await pc2.next('err')).msg, /16/);
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'aaaabbbbccccdddd' });
-  assert.match((await until(pc2, 'gmail', m => m.accounts[0]?.state === 'refused')).accounts[0].why, /Invalid credentials/);
+  let answer = await pc2.next('checked'); assert.ok(!answer.ok && /Invalid credentials/.test(answer.text));
+  await until(pc2, 'gmail', m => m.accounts.length === 1); await until(pc2, 'gmail', m => m.accounts.length === 0);
   assert.equal(gmail.log.filter(c => c.startsWith('LOGIN')).length, 1, 'a refused password is not tried again');
   gmail.add('=?UTF-8?B?VGjhuqd5?= <thay@example.edu>', 'cu');
   pc2.send({ t: 'gmail', user: 'me@example.com', pass: 'abcd efgh ijkl mnop' });
@@ -127,9 +128,15 @@ try {
   const glances = createServer((q, r) => { const ok = q.url === '/api/4/quicklook'; r.writeHead(ok ? 200 : 404).end(ok ? '{"cpu":7.4,"mem":60.4,"swap":3.1}' : '{}'); });
   await new Promise(ok => glances.listen(0, '127.0.0.1', ok));
   const at = String(glances.address().port);
-  pc3.send({ t: 'machine', host: 'http://x', port: at }); assert.match((await pc3.next('err')).msg, /http/);
-  pc3.send({ t: 'machine', host: '127.0.0.1', port: at, services: `Web:${at}, Nothing:1` });
-  const seen = await until(deck, 'machine', m => m.state === 'on');
+  const check = async (kind, link) => { pc3.send({ t: 'check', kind, link }); return (await until(pc3, 'checked', m => m.for === link)).ok; };
+  assert.equal(await check('machine', 'not a link'), false);
+  assert.equal(await check('machine', '127.0.0.1:1'), false);
+  assert.equal(await check('machine', `http://127.0.0.1:${at}/`), true);
+  pc3.send({ t: 'service', link: '80' }); assert.ok(await pc3.next('err'), 'a service needs a computer first');
+  pc3.send({ t: 'machine', link: `http://127.0.0.1:${at}/` }); await until(deck, 'machine', m => m.state === 'on');
+  assert.deepEqual([await check('service', at), await check('service', '1')], [true, false]);
+  pc3.send({ t: 'service', link: at, name: 'Web' }); pc3.send({ t: 'service', link: '1', name: 'Nothing' });
+  const seen = await until(deck, 'machine', m => m.state === 'on' && m.services.length === 2);
   assert.deepEqual([seen.cpu, seen.ram, seen.swap, seen.services], [7, 60, 3, [{ name: 'Web', ok: true }, { name: 'Nothing', ok: false }]]);
   assert.ok(!JSON.stringify(seen).includes('127.0.0.1'), 'devices never learn the address');
   glances.close(); glances.closeAllConnections();
@@ -143,8 +150,9 @@ try {
   await quit(); app = start(); await up();
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token }); await until(deck, 'mail', m => m.unread === 6);
   const pc4 = open(PC); await pc4.ready;
-  assert.equal((await until(pc4, 'target', m => m.target)).target.host, '127.0.0.1', 'the address survives a restart');
-  pc4.send({ t: 'machine', host: '' }); await until(deck, 'machine', m => m.state === 'off');
+  assert.equal((await until(pc4, 'target', m => m.target)).target.services.length, 2, 'the computer survives a restart');
+  pc4.send({ t: 'service_off', link: '127.0.0.1:1' }); await until(pc4, 'target', m => m.target?.services.length === 1);
+  pc4.send({ t: 'machine_off' }); await until(deck, 'machine', m => m.state === 'off');
   pc4.send({ t: 'gmail_off', user: 'ME@example.com' }); await until(deck, 'mail', m => m.unread === 3 && m.state === 'on');
   pc4.send({ t: 'gmail_off', user: 'work@example.com' }); await until(pc4, 'gmail', m => !m.accounts.length);
   assert.equal((await until(deck, 'mail', m => m.state === 'off')).list.length, 0);

@@ -38,7 +38,7 @@ Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa
 ## Gmail
 
 1. Bật xác minh 2 bước cho tài khoản Google, rồi tạo **mật khẩu ứng dụng** tại https://myaccount.google.com/apppasswords.
-2. Trong cửa sổ Deck, mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
+2. Trong cửa sổ Deck, mở mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó rồi bấm **Kiểm tra và thêm**. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
 
@@ -53,7 +53,7 @@ Xem CPU, RAM, swap và các dịch vụ của một máy khác, ví dụ mini PC
    glances -w -B 100.x.y.z
    ```
 
-2. Trong cửa sổ Deck, mục **Theo dõi máy khác**, nhập IP đó và cổng 61208. Muốn xem dịch vụ có đang chạy không thì thêm dạng `Web:80, API:3000`.
+2. Trong cửa sổ Deck, mở mục **Theo dõi máy khác**, dán link hoặc IP của máy, bấm **Kiểm tra** rồi **Thêm máy này**. Sau đó thêm từng dịch vụ cũng theo cách đó: dán link, hoặc chỉ nhập số cổng trên máy ấy.
 
 Glances không hỏi mật khẩu, ai vào được địa chỉ đó đều xem được thông tin máy. Vì vậy hãy dùng `-B` với IP Tailscale, đừng dùng `0.0.0.0`. Deck chưa hỗ trợ Glances có đặt mật khẩu. "Đang chạy" nghĩa là cổng có trả lời, không phải dịch vụ không có lỗi.
 
