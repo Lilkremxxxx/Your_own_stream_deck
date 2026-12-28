@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a1315">
+<title>Deck</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="deck">
+  <div class="bar">
+    <button class="chip sq" id="back" aria-label="Quay lại" hidden></button>
+    <h1 id="title"></h1>
+    <time id="clock"></time>
+    <span class="chip" id="link" role="status">Đang nối</span>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+<button class="banner pane" id="banner"></button>
+<div class="toast pane" id="toast" role="status"></div>
+<section class="notice pane" id="notice" hidden></section>
+<dialog class="pane" id="sheet" aria-labelledby="sheetTitle"></dialog>
+
+<script type="module">
+import { connect, renderGrid, paint, live, icon, esc, MAILS, SERVICES } from './deck.js';
+const $ = id => document.getElementById(id);
+const grid = $('grid'), sheet = $('sheet');
+let pages, page = 'home', trail = [], dragging = false, send = () => false;
+
+function show(id, animate = true) {
+  page = pages[id] ? id : 'home';
+  if (page === 'home') trail = [];
+  renderGrid(grid, pages, page);
+  $('title').textContent = pages[page].name;
+  $('back').hidden = page === 'home';
+  if (animate) { grid.classList.remove('enter'); void grid.offsetWidth; grid.classList.add('enter'); }
+}
+let toastTimer, bannerTimer;
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
+}
+function notify(m) {
+  $('banner').innerHTML = `${icon('mail')}<div><b>${esc(m.from)}</b><span>${esc(m.subject)}</span></div>`;
+  $('banner').classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('banner').classList.remove('show'), 5000);
+}
+function setVolume(v) {
+  live.vol = Math.round(Math.min(100, Math.max(0, v)));
+  paint(grid);
+  send({ t: 'vol', v: live.vol });
+}
+
+function openSheet(type) {
+  const rows = type === 'mail'
+    ? MAILS.map(m => `<article><div><b>${esc(m.from)}</b><time>${m.time}</time></div>${esc(m.subject)}<p>${esc(m.body)}</p></article>`)
+    : SERVICES.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${esc(s.state)}</span></div></article>`);
+  sheet.innerHTML = `<header><h2 id="sheetTitle">${type === 'mail' ? 'Gmail' : 'Dịch vụ trên Mini PC'}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
+  sheet.showModal();
+}
+sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('.chip')) sheet.close(); });
+
+function run(el, target) {
+  const it = pages[page].items.find(i => i.id === el.dataset.id);
+  // The mic tile only changes when Windows confirms it: showing "muted" too early is the worst mistake here.
+  if (it.type === 'folder') { trail.push(page); show(it.page); }
+  else if (it.type === 'media') {
+    const cmd = target.closest('[data-media]')?.dataset.media;
+    if (cmd) send({ t: 'press', id: it.id, cmd });
+  } else if (it.type !== 'vol') send({ t: 'press', id: it.id });
+}
+
+// Act on pointerdown, not click: that is the instant a finger lands.
+grid.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.tile');
+  if (!el || e.button) return;
+  if (el.classList.contains('t-vol')) return dragVolume(el, e);
+  el.classList.add('press');
+  const up = () => el.classList.remove('press');
+  addEventListener('pointerup', up, { once: true }); addEventListener('pointercancel', up, { once: true });
+  run(el, e.target);
+});
+grid.addEventListener('click', e => {
+  const el = e.target.closest('.tile');
+  if (!el) return;
+  if (el.matches('.t-mail, .t-mini')) openSheet(el.classList.contains('t-mail') ? 'mail' : 'mini');
+  else if (e.detail === 0) run(el, e.target); // keyboard
+});
+grid.addEventListener('keydown', e => {
+  const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[e.key];
+  if (step && e.target.matches('.t-vol') && live.vol != null) { e.preventDefault(); setVolume(live.vol + step); }
+});
+function dragVolume(el, e) {
+  if (live.vol == null) return;
+  dragging = true;
+  const y0 = e.clientY, v0 = live.vol, h = el.clientHeight;
+  el.setPointerCapture(e.pointerId);
+  el.onpointermove = m => setVolume(v0 + (y0 - m.clientY) / h * 100);
+  el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; dragging = false; };
+}
+
+$('back').innerHTML = icon('back');
+$('back').onclick = () => show(trail.pop() || 'home');
+$('banner').onclick = () => { $('banner').classList.remove('show'); openSheet('mail'); };
+const tick = () => { $('clock').textContent = new Date().toLocaleTimeString('vi', { hour: '2-digit', minute: '2-digit' }); };
+tick(); setInterval(tick, 5000);
+
+function notice(title, text) {
+  $('notice').innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>`;
+  $('notice').hidden = false;
+}
+const howToPair = 'Trên PC, mở Deck, bấm "Ghép thiết bị" rồi quét mã QR bằng camera của máy này.';
+const deviceName = () => /iPhone/.test(navigator.userAgent) ? 'iPhone'
+  : /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad'
+  : /Android/.test(navigator.userAgent) ? 'Android' : 'Thiết bị khác';
+
+// The token stays in the address so an icon added to the Home Screen, which has its own storage, is still paired.
+async function identify() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  let token = hash.get('t') || localStorage.deckToken, error;
+  if (hash.has('pair')) {
+    const r = await fetch('/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: hash.get('pair'), name: deviceName() }) });
+    if (r.ok) token = (await r.json()).token; else error = await r.text();
+  }
+  if (!token) return notice(error || 'Chưa ghép thiết bị', howToPair);
+  localStorage.deckToken = token;
+  history.replaceState(null, '', `#t=${token}`);
+  return token;
+}
+
+addEventListener('hashchange', () => location.reload()); // a QR scanned into an already open tab
+const onThisPc = ['localhost', '127.0.0.1'].includes(location.hostname);
+const token = onThisPc ? undefined : await identify().catch(() => notice('Không gọi được PC', 'Kiểm tra PC đang mở Deck và hai máy cùng mạng, rồi tải lại trang.'));
+if (onThisPc || token) send = connect({
+  status(ok) {
+    grid.classList.toggle('off', !ok);
+    $('link').textContent = ok ? 'Đã nối' : 'Mất kết nối';
+    $('link').classList.toggle('bad', !ok);
+    if (!ok) { live.muted = live.vol = undefined; paint(grid); }
+  },
+  latency: ms => { $('link').textContent = `${Math.max(1, Math.round(ms))} ms`; },
+  layout: m => { pages = m.pages; show(page, false); },
+  live(m) { const vol = live.vol; Object.assign(live, m); if (dragging) live.vol = vol; paint(grid); },
+  notify: () => notify(MAILS[0]),
+  err: m => toast(m.msg),
+  denied() { localStorage.removeItem('deckToken'); history.replaceState(null, '', '/'); $('link').textContent = 'Chưa ghép'; notice('Thiết bị này chưa được ghép', howToPair); },
+}, token);
+</script>
+</body>
+</html>

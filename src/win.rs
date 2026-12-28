@@ -1,0 +1,261 @@
+//! Everything that touches Windows. One thread owns COM, so audio objects never cross threads.
+use std::{sync::mpsc, thread, time::Duration};
+use tokio::sync::oneshot;
+use windows::{
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
+    },
+    Win32::{
+        Media::Audio::{Endpoints::IAudioEndpointVolume, *},
+        System::{Com::*, Shutdown::LockWorkStation},
+        UI::Input::KeyboardAndMouse::*,
+    },
+};
+
+type Result<T> = std::result::Result<T, String>;
+pub type Request = (Cmd, oneshot::Sender<Result<()>>);
+
+#[derive(Debug, PartialEq)]
+pub enum Cmd {
+    ToggleMic,
+    Volume(u8),
+    Keys(Vec<u16>),
+    Lock,
+}
+
+/// `None` means there is no such device right now.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct State {
+    pub muted: Option<bool>,
+    pub vol: Option<u8>,
+    pub playing: bool,
+}
+
+pub fn start(on_state: impl Fn(State) + Send + 'static) -> mpsc::Sender<Request> {
+    let (tx, rx) = mpsc::channel::<Request>();
+    thread::spawn(move || {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().expect("COM init");
+        let mut audio = Audio {
+            devices: unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.expect("audio service"),
+            muted_by_us: vec![],
+        };
+        let media = MediaManager::RequestAsync().and_then(|r| r.join()).ok();
+        let mut last = None;
+        loop {
+            // Polling catches changes made elsewhere (headset swapped, volume keys) without COM callbacks.
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok((cmd, reply)) => _ = reply.send(audio.run(cmd)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+            let now = State {
+                muted: audio.muted(),
+                vol: audio.volume(),
+                playing: media.as_ref().is_some_and(is_playing),
+            };
+            if last != Some(now) {
+                last = Some(now);
+                on_state(now);
+            }
+        }
+    });
+    tx
+}
+
+fn is_playing(m: &MediaManager) -> bool {
+    m.GetCurrentSession()
+        .and_then(|s| s.GetPlaybackInfo())
+        .and_then(|i| i.PlaybackStatus())
+        .is_ok_and(|s| s == Playback::Playing)
+}
+
+struct Audio {
+    devices: IMMDeviceEnumerator,
+    muted_by_us: Vec<String>,
+}
+
+impl Audio {
+    fn run(&mut self, cmd: Cmd) -> Result<()> {
+        match cmd {
+            Cmd::ToggleMic => self.toggle_mic(),
+            Cmd::Volume(v) => self.set_volume(v).map_err(|e| e.message()),
+            Cmd::Keys(keys) => press(&keys),
+            Cmd::Lock => unsafe { LockWorkStation() }.map_err(|e| e.message()),
+        }
+    }
+
+    /// Every active microphone, because Discord may use one that is not the Windows default.
+    fn mics(&self) -> windows::core::Result<Vec<(String, IAudioEndpointVolume)>> {
+        unsafe {
+            let all = self.devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            (0..all.GetCount()?).map(|i| open(&all.Item(i)?)).collect()
+        }
+    }
+
+    /// Muted only when no microphone at all can be heard.
+    fn muted(&self) -> Option<bool> {
+        let mics = self.mics().ok().filter(|m| !m.is_empty())?;
+        Some(mics.iter().all(|(_, v)| is_muted(v)))
+    }
+
+    fn toggle_mic(&mut self) -> Result<()> {
+        let mics = self.mics().map_err(|e| e.message())?;
+        if mics.is_empty() {
+            return Err("Máy không có mic nào đang hoạt động".into());
+        }
+        let mut result = Ok(());
+        let mut set = |v: &IAudioEndpointVolume, mute: bool| match unsafe { v.SetMute(mute, std::ptr::null()) } {
+            Ok(()) => true,
+            Err(e) => {
+                result = Err(e.message());
+                false
+            }
+        };
+        if mics.iter().all(|(_, v)| is_muted(v)) {
+            // Only bring back what we muted: a mic the user silenced on purpose must stay silent.
+            let mut back: Vec<_> = mics.into_iter().filter(|(id, _)| self.muted_by_us.contains(id)).collect();
+            if back.is_empty() {
+                back = [eConsole, eCommunications].into_iter()
+                    .filter_map(|role| unsafe { self.devices.GetDefaultAudioEndpoint(eCapture, role) }.ok())
+                    .filter_map(|d| open(&d).ok())
+                    .collect();
+            }
+            for (_, v) in &back {
+                set(v, false);
+            }
+            self.muted_by_us.clear();
+        } else {
+            for (id, v) in mics.iter().filter(|(_, v)| !is_muted(v)) {
+                if set(v, true) && !self.muted_by_us.contains(id) {
+                    self.muted_by_us.push(id.clone());
+                }
+            }
+        }
+        result
+    }
+
+    fn speaker(&self) -> windows::core::Result<IAudioEndpointVolume> {
+        unsafe { self.devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None) }
+    }
+
+    fn volume(&self) -> Option<u8> {
+        let v = self.speaker().ok()?;
+        if is_muted(&v) {
+            return Some(0);
+        }
+        unsafe { v.GetMasterVolumeLevelScalar() }.ok().map(|x| (x * 100.0).round() as u8)
+    }
+
+    fn set_volume(&self, v: u8) -> windows::core::Result<()> {
+        let speaker = self.speaker()?;
+        unsafe {
+            speaker.SetMasterVolumeLevelScalar(f32::from(v.min(100)) / 100.0, std::ptr::null())?;
+            speaker.SetMute(v == 0, std::ptr::null())
+        }
+    }
+}
+
+fn open(d: &IMMDevice) -> windows::core::Result<(String, IAudioEndpointVolume)> {
+    unsafe {
+        let raw = d.GetId()?;
+        let id = raw.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        Ok((id, d.Activate(CLSCTX_ALL, None)?))
+    }
+}
+
+/// An unreadable mic counts as live: never claim silence we cannot confirm.
+fn is_muted(v: &IAudioEndpointVolume) -> bool {
+    unsafe { v.GetMute() }.is_ok_and(|b| b.as_bool())
+}
+
+fn press(keys: &[u16]) -> Result<()> {
+    let down = send(keys.iter().map(|&k| input(k, false)).collect());
+    // Games and Discord poll the keyboard, so a zero-length press can be missed.
+    thread::sleep(Duration::from_millis(30));
+    let up = send(keys.iter().rev().map(|&k| input(k, true)).collect());
+    down.and(up)
+}
+
+fn send(inputs: Vec<INPUT>) -> Result<()> {
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() { Ok(()) } else { Err("Windows đã chặn phím này".into()) }
+}
+
+fn input(vk: u16, up: bool) -> INPUT {
+    let mut flags = KEYBD_EVENT_FLAGS(0);
+    if matches!(vk, 0x21..=0x28 | 0x2C..=0x2E | 0x5B | 0x6F | 0x90 | 0xB0..=0xB3) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    }
+}
+
+pub fn media(cmd: &str) -> Option<Cmd> {
+    Some(Cmd::Keys(vec![match cmd {
+        "next" => 0xB0,
+        "prev" => 0xB1,
+        "toggle" => 0xB3,
+        _ => return None,
+    }]))
+}
+
+/// "Ctrl + Shift + M" to a command. Names are the browser's `KeyboardEvent.code` without Key/Digit.
+pub fn hotkey(text: &str) -> Option<Cmd> {
+    let keys = text.split('+').map(|k| vk(k.trim())).collect::<Option<Vec<_>>>()?;
+    let (last, mods) = keys.split_last()?;
+    let is_mod = |k: &u16| matches!(k, 0x10..=0x12 | 0x5B);
+    if is_mod(last) || !mods.iter().all(is_mod) {
+        return None;
+    }
+    // Windows ignores a simulated Win + L.
+    Some(if keys == [0x5B, 0x4C] { Cmd::Lock } else { Cmd::Keys(keys) })
+}
+
+fn vk(name: &str) -> Option<u16> {
+    if let [c @ (b'A'..=b'Z' | b'0'..=b'9')] = name.as_bytes() {
+        return Some(u16::from(*c));
+    }
+    let numbered = |prefix: &str, base: u16, range: std::ops::RangeInclusive<u16>| {
+        name.strip_prefix(prefix)?.parse().ok().filter(|n| range.contains(n)).map(|n| base + n)
+    };
+    if let Some(k) = numbered("F", 0x6F, 1..=24).or_else(|| numbered("Numpad", 0x60, 0..=9)) {
+        return Some(k);
+    }
+    Some(match name {
+        "Ctrl" => 0x11, "Alt" => 0x12, "Shift" => 0x10, "Win" => 0x5B,
+        "Tab" => 0x09, "Enter" | "NumpadEnter" => 0x0D, "Escape" => 0x1B, "Space" => 0x20,
+        "Backspace" => 0x08, "Delete" => 0x2E, "Insert" => 0x2D, "Home" => 0x24, "End" => 0x23,
+        "PageUp" => 0x21, "PageDown" => 0x22,
+        "ArrowLeft" => 0x25, "ArrowUp" => 0x26, "ArrowRight" => 0x27, "ArrowDown" => 0x28,
+        "PrintScreen" => 0x2C, "Pause" => 0x13, "CapsLock" => 0x14, "NumLock" => 0x90, "ScrollLock" => 0x91,
+        "NumpadMultiply" => 0x6A, "NumpadAdd" => 0x6B, "NumpadSubtract" => 0x6D, "NumpadDecimal" => 0x6E, "NumpadDivide" => 0x6F,
+        "`" | "Backquote" => 0xC0, "Minus" => 0xBD, "Equal" => 0xBB, "BracketLeft" => 0xDB, "BracketRight" => 0xDD,
+        "Backslash" => 0xDC, "Semicolon" => 0xBA, "Quote" => 0xDE, "Comma" => 0xBC, "Period" => 0xBE, "Slash" => 0xBF,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hotkeys() {
+        assert_eq!(hotkey("Alt + Tab"), Some(Cmd::Keys(vec![0x12, 0x09])));
+        assert_eq!(hotkey("Ctrl + Shift + M"), Some(Cmd::Keys(vec![0x11, 0x10, 0x4D])));
+        assert_eq!(hotkey("F24"), Some(Cmd::Keys(vec![0x87])));
+        assert_eq!(hotkey("Ctrl + `"), hotkey("Ctrl + Backquote"));
+        assert_eq!(hotkey("Win + L"), Some(Cmd::Lock));
+        for bad in ["", "Ctrl", "Ctrl +", "A + B", "F25", "F0", "Numpad10", "ctrl + a", "Ctrl + é"] {
+            assert_eq!(hotkey(bad), None, "{bad}");
+        }
+    }
+}

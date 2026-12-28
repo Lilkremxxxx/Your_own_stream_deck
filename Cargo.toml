@@ -1,0 +1,32 @@
+[package]
+name = "deck"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+getrandom = "0.4.4"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1.55", features = ["macros", "net", "rt", "sync", "time"] }
+
+[dependencies.windows]
+version = "0.101.0"
+features = [
+  "Foundation",
+  "Media_Control",
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_System_Shutdown",
+  "Win32_UI_Input_KeyboardAndMouse",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

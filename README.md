@@ -1,0 +1,48 @@
+# Deck
+
+Biến iPad, iPhone và máy Android cũ thành Stream Deck cho PC Windows, qua mạng nhà.
+
+## Chạy
+
+```powershell
+./build.ps1 build --release
+./target/release/deck.exe
+```
+
+1. Trên PC, mở http://localhost:8787/pc.html để chỉnh nút.
+2. Bấm **Ghép thiết bị**, dùng camera của iPad, iPhone hoặc Android quét mã QR.
+3. Trên iPad hoặc iPhone: Chia sẻ → Thêm vào MH chính, để mở toàn màn hình.
+
+Cần [rustup](https://rustup.rs). `build.ps1` tự lo phần link, không cần Visual Studio.
+
+## Tường lửa
+
+Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Mở riêng cho mạng nhà (PowerShell quyền admin):
+
+```powershell
+New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Program "$PWD\target\release\deck.exe" -Action Allow
+```
+
+## Cách hoạt động
+
+- `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
+- `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
+- `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
+
+Thiết bị chỉ gửi mã nút. Phím tắt nằm trên PC và chỉ PC sửa được.
+
+## Giới hạn hiện tại
+
+- Nút mic tắt mọi micro của Windows, nên mọi app đều mất mic cùng lúc.
+- Kết nối là HTTP: máy khác trong mạng nhà có thể nghe lén. Đừng dùng trên Wi-Fi công cộng.
+- Windows không cho gửi phím tới app chạy quyền admin, trừ khi Deck cũng chạy quyền admin.
+- Đổi mạng thì phải mở lại Deck.
+- Ô Gmail và Mini PC đang là dữ liệu mẫu.
+
+## Kiểm thử
+
+```powershell
+./build.ps1 test
+node web/deck.test.mjs
+./build.ps1 build; node tests/service.mjs
+```

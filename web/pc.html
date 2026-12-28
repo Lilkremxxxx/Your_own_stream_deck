@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck trên PC</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="pc">
+  <header>
+    <h1>Deck</h1>
+    <button class="btn" id="undo" disabled>Hoàn tác</button>
+    <button class="btn" id="reset">Về bố cục mẫu</button>
+    <button class="btn" id="ping">Gửi thử thông báo</button>
+    <a class="btn" href="index.html" target="_blank">Mở deck</a>
+  </header>
+  <aside>
+    <h2>Thêm nút</h2>
+    <div class="lib" id="lib"></div>
+    <h2>Thiết bị</h2>
+    <div class="devs" id="devs"></div>
+    <button class="btn wide" id="pair">Ghép thiết bị</button>
+  </aside>
+  <section class="stage">
+    <div class="tools"><div class="seg" id="tabs"></div><div class="seg" id="dev"></div></div>
+    <div class="fit"><div class="device" id="device"><div class="grid" id="grid"></div></div></div>
+  </section>
+  <aside id="panel"></aside>
+</div>
+<div class="toast pane" id="toast" role="status"></div>
+<dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
+
+<script type="module">
+import { connect, fits, renderGrid, paint, live, icon, esc, PICKABLE, COLORS } from './deck.js';
+const $ = id => document.getElementById(id);
+const grid = $('grid'), panel = $('panel');
+let pages, page = 'home', sel = null, phone = false, undo = [], dragId = null;
+
+const LIB = [
+  ['key', 'Phím tắt', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
+  ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
+  ['mini', 'Theo dõi Mini PC', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
+];
+const current = () => pages[page].items.find(i => i.id === sel);
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2200);
+}
+// Every edit goes through here: refuse overflow, keep an undo step, tell open decks.
+function change(fn, redrawPanel = true) {
+  const before = JSON.stringify(pages);
+  fn();
+  if (!fits(pages[page].items)) { pages = JSON.parse(before); toast('Trang này không đủ chỗ. Xóa bớt nút hoặc dùng folder.'); draw(); return; }
+  undo.push(before);
+  commit(redrawPanel);
+}
+function commit(redrawPanel = true) {
+  if (!pages[page]) page = 'home';
+  if (!send({ t: 'layout', pages })) toast('Mất kết nối với Deck, thay đổi chưa được lưu.');
+  draw(redrawPanel);
+}
+function draw(redrawPanel = true) {
+  renderGrid(grid, pages, page, true);
+  grid.querySelector(`[data-id="${CSS.escape(sel || '')}"]`)?.setAttribute('aria-current', 'true');
+  $('device').classList.toggle('phone', phone);
+  $('undo').disabled = !undo.length;
+  $('tabs').innerHTML = Object.entries(pages).map(([id, p]) => `<button data-page="${esc(id)}" aria-pressed="${id === page}">${esc(p.name)}</button>`).join('');
+  $('dev').innerHTML = `<button aria-pressed="${!phone}">iPad</button><button data-phone aria-pressed="${phone}">iPhone</button>`;
+  if (redrawPanel) drawPanel();
+}
+function drawPanel() {
+  const it = current();
+  if (!it) { panel.innerHTML = '<h2>Chỉnh nút</h2><p class="note">Bấm vào một nút để sửa. Kéo nút để đổi chỗ.</p>'; return; }
+  const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'] }[it.type];
+  panel.innerHTML = `<h2>Chỉnh nút</h2>
+    ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>Tên</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
+    ${it.type === 'key' ? `<label class="field"><span>Phím tắt (bấm vào rồi nhấn tổ hợp phím)</span><input id="fKey" readonly value="${esc(it.hotkey || '')}" placeholder="Chưa gán"></label>
+      <div class="field"><span>Biểu tượng</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
+      <div class="field"><span>Màu</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
+    ${sizes ? `<div class="field"><span>Kích thước</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
+    ${it.type === 'folder' ? '<div class="field"><button class="btn" data-open>Mở folder này</button></div>' : ''}
+    <button class="btn danger" data-del>Xóa nút</button>`;
+}
+
+$('lib').innerHTML = LIB.map(([t, n, ic]) => `<button data-add="${t}">${icon(ic)}${n}</button>`).join('');
+$('lib').onclick = e => {
+  const def = LIB.find(l => l[0] === e.target.closest('[data-add]')?.dataset.add);
+  if (!def) return;
+  const [type, label, ic, w, h] = def, id = 'x' + Date.now().toString(36);
+  change(() => {
+    const it = { id, type, label: type === 'key' ? 'Nút mới' : label, icon: ic, w, h };
+    if (type === 'folder') { it.page = id; pages[id] = { name: label, items: [] }; }
+    pages[page].items.push(it); sel = id;
+  });
+};
+panel.onclick = e => {
+  const b = e.target.closest('button'), it = current();
+  if (!b || !it) return;
+  const d = b.dataset;
+  if (d.icon) change(() => { it.icon = d.icon; });
+  else if (d.color) change(() => { it.color = d.color; });
+  else if (d.size) change(() => { [it.w, it.h] = d.size.split('x').map(Number); });
+  else if ('open' in d) { page = it.page; sel = null; draw(); }
+  else if ('del' in d) change(() => {
+    pages[page].items = pages[page].items.filter(i => i !== it); sel = null;
+    if (it.type === 'folder') delete pages[it.page];
+  });
+};
+panel.addEventListener('change', e => {
+  const it = current(), v = e.target.value.trim();
+  if (e.target.id === 'fName' && v) change(() => { it.label = v; if (it.type === 'folder') pages[it.page].name = v; }, false);
+});
+panel.addEventListener('keydown', e => {
+  if (e.target.id !== 'fKey' || e.key === 'Tab') return;
+  e.preventDefault();
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+  const k = e.code.replace(/^(Key|Digit)/, '');
+  const combo = [e.ctrlKey && 'Ctrl', e.metaKey && 'Win', e.altKey && 'Alt', e.shiftKey && 'Shift', k].filter(Boolean).join(' + ');
+  change(() => { current().hotkey = combo; }, false);
+  e.target.value = combo;
+});
+
+const pick = el => { sel = el.dataset.id; draw(); };
+grid.onclick = e => { const t = e.target.closest('.tile'); if (t) pick(t); };
+grid.onkeydown = e => { const t = e.target.closest('.tile'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(t); } };
+grid.ondragstart = e => { dragId = e.target.closest('.tile').dataset.id; e.dataTransfer.setData('text/plain', dragId); };
+grid.ondragover = e => { e.preventDefault(); const t = e.target.closest('.tile'); grid.querySelectorAll('.over').forEach(o => o !== t && o.classList.remove('over')); t?.classList.add('over'); };
+grid.ondrop = e => {
+  e.preventDefault();
+  const to = e.target.closest('.tile')?.dataset.id;
+  if (!to || to === dragId) return draw();
+  change(() => {
+    const a = pages[page].items, from = a.findIndex(i => i.id === dragId), dest = a.findIndex(i => i.id === to);
+    a.splice(dest, 0, a.splice(from, 1)[0]); sel = dragId;
+  });
+};
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { page = b.dataset.page; sel = null; draw(); } };
+$('dev').onclick = e => { const b = e.target.closest('button'); if (b) { phone = 'phone' in b.dataset; draw(); } };
+$('undo').onclick = () => { pages = JSON.parse(undo.pop()); sel = null; commit(); };
+$('reset').onclick = async () => {
+  const fresh = await (await fetch('/default.json')).json();
+  undo.push(JSON.stringify(pages)); pages = fresh; sel = null; commit();
+};
+$('ping').onclick = () => toast(send({ t: 'notify' }) ? 'Đã gửi tới các deck đang mở' : 'Mất kết nối với Deck');
+
+$('devs').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'revoke', id: b.dataset.id }); };
+$('pair').onclick = async () => {
+  const r = await fetch('/pair-code', { method: 'POST' }).catch(() => null);
+  if (!r?.ok) return toast(r ? await r.text() : 'Mất kết nối với Deck');
+  const { url, svg } = await r.json();
+  $('qr').innerHTML = `<header><h2 id="qrTitle">Ghép thiết bị</h2><button class="btn">Đóng</button></header>
+    <p>Mở camera trên iPad, iPhone hoặc Android rồi quét mã này. Máy đó phải cùng mạng nhà với PC.</p>
+    <img class="code" alt="Mã QR để ghép thiết bị" src="data:image/svg+xml,${encodeURIComponent(svg)}">
+    <p class="note">Mã dùng một lần, hết hạn sau 5 phút.<br>${esc(url)}</p>`;
+  $('qr').showModal();
+};
+$('qr').onclick = e => { if (e.target.closest('button')) $('qr').close(); };
+
+let known;
+const send = connect({
+  status: ok => { document.querySelector('.pc').classList.toggle('off', !ok); if (!ok) toast('Mất kết nối với Deck, đang nối lại'); },
+  layout(m) { if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { pages = m.pages; if (!pages[page]) page = 'home'; draw(); } },
+  live(m) { Object.assign(live, m); paint(grid); },
+  devices({ list }) {
+    if (known !== undefined && list.length > known) { $('qr').close(); toast('Đã ghép thiết bị mới'); }
+    known = list.length;
+    $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? 'Đang kết nối' : 'Ngoại tuyến'}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="Gỡ ${esc(d.name)}">Gỡ</button></div>`).join('') || '<p class="note">Chưa ghép máy nào.</p>';
+  },
+  err: m => toast(m.msg),
+});
+</script>
+</body>
+</html>

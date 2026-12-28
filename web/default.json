@@ -1,0 +1,31 @@
+{
+  "home": { "name": "Chính", "items": [
+    {"id":"mic","type":"mic","label":"Mic","w":2,"h":2},
+    {"id":"vol","type":"vol","label":"Âm lượng","w":1,"h":2},
+    {"id":"mini","type":"mini","label":"Mini PC","w":2,"h":2},
+    {"id":"alttab","type":"key","label":"Đổi cửa sổ","icon":"windows","hotkey":"Alt + Tab","color":"cyan","w":1,"h":1},
+    {"id":"deaf","type":"key","label":"Tắt tiếng Discord","icon":"headphones","hotkey":"Ctrl + Shift + D","color":"white","w":1,"h":1},
+    {"id":"mail","type":"mail","label":"Gmail","w":2,"h":2},
+    {"id":"media","type":"media","label":"Nhạc, video","w":2,"h":1},
+    {"id":"fgame","type":"folder","label":"Game","page":"game","w":1,"h":1},
+    {"id":"fwork","type":"folder","label":"Làm việc","page":"work","w":1,"h":1},
+    {"id":"shot","type":"key","label":"Chụp màn hình","icon":"camera","hotkey":"Win + Shift + S","color":"yellow","w":1,"h":1},
+    {"id":"desk","type":"key","label":"Ra desktop","icon":"desktop","hotkey":"Win + D","color":"white","w":1,"h":1},
+    {"id":"lock","type":"key","label":"Khóa máy","icon":"lock","hotkey":"Win + L","color":"orange","w":1,"h":1},
+    {"id":"rec","type":"key","label":"Quay clip","icon":"record","hotkey":"Win + Alt + R","color":"red","w":1,"h":1}
+  ] },
+  "game": { "name": "Game", "items": [
+    {"id":"gmic","type":"mic","label":"Mic","w":2,"h":2},
+    {"id":"gvol","type":"vol","label":"Âm lượng","w":1,"h":2},
+    {"id":"gdeaf","type":"key","label":"Tắt tiếng Discord","icon":"headphones","hotkey":"Ctrl + Shift + D","color":"white","w":1,"h":1},
+    {"id":"grec","type":"key","label":"Quay clip","icon":"record","hotkey":"Win + Alt + R","color":"red","w":1,"h":1},
+    {"id":"galt","type":"key","label":"Đổi cửa sổ","icon":"windows","hotkey":"Alt + Tab","color":"cyan","w":1,"h":1}
+  ] },
+  "work": { "name": "Làm việc", "items": [
+    {"id":"wweb","type":"key","label":"Tab mới","icon":"browser","hotkey":"Ctrl + T","color":"cyan","w":1,"h":1},
+    {"id":"wcode","type":"key","label":"Terminal","icon":"code","hotkey":"Ctrl + `","color":"green","w":1,"h":1},
+    {"id":"wcopy","type":"key","label":"Lịch sử copy","icon":"copy","hotkey":"Win + V","color":"white","w":1,"h":1},
+    {"id":"wshot","type":"key","label":"Chụp màn hình","icon":"camera","hotkey":"Win + Shift + S","color":"yellow","w":1,"h":1},
+    {"id":"wmail","type":"mail","label":"Gmail","w":2,"h":2}
+  ] }
+}
