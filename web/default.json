@@ -2,7 +2,7 @@
   "home": { "name": "Chính", "items": [
     {"id":"mic","type":"mic","label":"Mic","w":2,"h":2},
     {"id":"vol","type":"vol","label":"Âm lượng","w":1,"h":2},
-    {"id":"mini","type":"mini","label":"Mini PC","w":2,"h":2},
+    {"id":"mini","type":"mini","label":"Máy khác","w":2,"h":2},
     {"id":"alttab","type":"key","label":"Đổi cửa sổ","icon":"windows","hotkey":"Alt + Tab","color":"cyan","w":1,"h":1},
     {"id":"deaf","type":"key","label":"Tắt tiếng Discord","icon":"headphones","hotkey":"Ctrl + Shift + D","color":"white","w":1,"h":1},
     {"id":"mail","type":"mail","label":"Gmail","w":2,"h":2},

@@ -10,7 +10,8 @@ if (-not (Test-Path $tool)) {
   Copy-Item "$bin\llvm-ar.exe" $tool
 }
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-Cdlltool=$tool -Clinker=$bin\rust-lld.exe -Clinker-flavor=ld.lld"
-cargo @args --manifest-path "$PSScriptRoot\Cargo.toml"
+$rest = @($args | Select-Object -Skip 1)
+cargo $args[0] --manifest-path "$PSScriptRoot\Cargo.toml" @rest
 $code = $LASTEXITCODE
 # deck.exe needs Microsoft's WebView2 loader beside it.
 foreach ($p in 'debug', 'release') {

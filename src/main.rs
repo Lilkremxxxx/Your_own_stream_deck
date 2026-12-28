@@ -1,6 +1,7 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod chat;
+mod machine;
 mod mail;
 mod steps;
 mod ui;
@@ -43,6 +44,10 @@ enum Event { All(String), Pc(String) }
 #[derive(Default)]
 struct Account { run: u32, user: String, state: &'static str, why: String, unread: usize, list: Vec<mail::Mail> }
 
+/// The other computer being watched. `run` is unique, as in `Account`.
+#[derive(Default)]
+struct Machine { run: u32, target: Option<machine::Target>, news: Option<machine::News> }
+
 struct App {
     dir: PathBuf,
     lan: Mutex<Option<IpAddr>>,
@@ -53,6 +58,7 @@ struct App {
     live: Mutex<win::State>,
     gmail: Mutex<Vec<Account>>,
     chat: Mutex<(&'static str, Vec<chat::Chat>)>,
+    machine: Mutex<Machine>,
     running: Mutex<Option<(String, JoinHandle<()>)>>,
     bus: broadcast::Sender<Event>,
     win: mpsc::Sender<win::Request>,
@@ -114,7 +120,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::default(), chat: Mutex::new(("wait", vec![])),
+            gmail: Mutex::default(), chat: Mutex::new(("wait", vec![])), machine: Mutex::default(),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -123,6 +129,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     });
     tokio::spawn(follow_lan(app.clone()));
     app.open_mail();
+    if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::parse(&v).ok()) { app.watch_machine(t); }
     let weak = Arc::downgrade(&app);
     chat::watch(move |news| if let Some(app) = weak.upgrade() {
         let banner = news.list.first().filter(|_| news.new > 0).map(|c| json!({
@@ -319,6 +326,68 @@ impl App {
         json!({ "t": "mail", "state": state, "unread": all.iter().map(|a| a.unread).sum::<usize>(), "bad": bad, "list": list }).to_string()
     }
 
+    fn machine_msg(&self) -> String {
+        let m = self.machine.lock().unwrap();
+        let (state, load) = match (&m.target, &m.news) {
+            (None, _) => ("off", None),
+            (_, None) => ("wait", None),
+            (_, Some(n)) => (if n.load.is_ok() { "on" } else { "offline" }, n.load.as_ref().ok()),
+        };
+        let ups = m.news.iter().flat_map(|n| &n.services);
+        let services: Vec<_> = m.target.iter().flat_map(|t| &t.services).zip(ups).map(|((name, _), ok)| json!({ "name": name, "ok": ok })).collect();
+        json!({ "t": "machine", "state": state, "cpu": load.map(|l| l.cpu), "ram": load.map(|l| l.ram), "swap": load.map(|l| l.swap),
+            "services": services }).to_string()
+    }
+
+    /// For the PC only: the address, and why it cannot be reached.
+    fn target_msg(&self) -> String {
+        let m = self.machine.lock().unwrap();
+        let why = m.news.as_ref().and_then(|n| n.load.as_ref().err());
+        json!({ "t": "target", "target": m.target.as_ref().map(|t| t.json()), "why": why }).to_string()
+    }
+
+    fn tell_machine(&self) {
+        _ = self.bus.send(Event::All(self.machine_msg()));
+        _ = self.bus.send(Event::Pc(self.target_msg()));
+    }
+
+    fn watch_machine(self: &Arc<Self>, target: machine::Target) {
+        let run = {
+            let mut m = self.machine.lock().unwrap();
+            *m = Machine { run: m.run + 1, target: Some(target.clone()), news: None };
+            m.run
+        };
+        self.tell_machine();
+        let app = Arc::downgrade(self);
+        machine::watch(target, move |news| {
+            let Some(app) = app.upgrade() else { return false };
+            {
+                let mut m = app.machine.lock().unwrap();
+                if m.run != run { return false; }
+                if m.news.as_ref() == Some(&news) { return true; }
+                m.news = Some(news);
+            }
+            app.tell_machine();
+            true
+        });
+    }
+
+    fn set_machine(self: &Arc<Self>, v: &Value) -> Result<(), String> {
+        let path = self.dir.join("machine.json");
+        if v["host"] == "" {
+            if path.exists() { fs::remove_file(&path).map_err(|e| format!("Không xóa được: {e}"))?; }
+            let mut m = self.machine.lock().unwrap();
+            *m = Machine { run: m.run + 1, ..Machine::default() };
+            drop(m);
+            self.tell_machine();
+            return Ok(());
+        }
+        let target = machine::Target::parse(v)?;
+        save(&path, &target.json())?;
+        self.watch_machine(target);
+        Ok(())
+    }
+
     fn chat_msg(&self) -> String {
         let (state, list) = &*self.chat.lock().unwrap();
         let list: Vec<_> = list.iter().map(|c| json!({ "app": c.app, "from": c.from, "text": c.text, "at": c.at })).collect();
@@ -466,6 +535,7 @@ impl App {
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
+            "machine" if pc => self.set_machine(&m),
             "toast_settings" if pc => { win::open_notification_settings(); Ok(()) }
             "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
@@ -599,10 +669,12 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
             say(sock, live_msg(live)).await?;
             say(sock, app.mail_msg()).await?;
             say(sock, app.chat_msg()).await?;
+            say(sock, app.machine_msg()).await?;
             if pc {
                 say(sock, app.devices_msg()).await?;
                 say(sock, autostart_msg()).await?;
                 say(sock, app.gmail_msg()).await?;
+                say(sock, app.target_msg()).await?;
             }
             fresh = false;
         }

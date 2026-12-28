@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGmail } from './imap.mjs';
+import { createServer } from 'node:http';
 
 const dir = mkdtempSync(join(tmpdir(), 'deck-test-'));
 const PC = 'localhost:8799', LAN = '127.0.0.2:8799';
@@ -67,6 +68,7 @@ try {
   deck.send({ t: 'layout', pages }); assert.ok(await deck.next('err'), 'devices cannot edit the layout');
   assert.ok(await deck.next('layout'), 'a refused edit gets the real layout back');
   deck.send({ t: 'autostart', on: true }); assert.ok(await deck.next('err'), 'devices cannot change startup');
+  deck.send({ t: 'machine', host: '127.0.0.1', port: '1' }); assert.ok(await deck.next('err'), 'devices cannot choose what the PC connects to');
   deck.send({ t: 'toast_settings' }); assert.ok(await deck.next('err'), 'devices cannot open windows on the PC');
   assert.ok(['on', 'off', 'denied', 'wait'].includes((await deck.next('chat')).state));
   deck.send({ t: 'revoke', id: 'x' }); assert.ok(await deck.next('err'));
@@ -123,6 +125,18 @@ try {
   assert.equal(box.list[0].subject, 'while offline', 'the account survives a restart');
   const pc3 = open(PC); await pc3.ready;
   assert.ok(!JSON.stringify([await pc3.next('gmail'), await pc3.next('mail')]).includes(PASS), 'the password never comes back out');
+  // Another computer: Glances v4 here (404 for v5), one service up and one down
+  const glances = createServer((q, r) => { const ok = q.url === '/api/4/quicklook'; r.writeHead(ok ? 200 : 404).end(ok ? '{"cpu":7.4,"mem":60.4,"swap":3.1}' : '{}'); });
+  await new Promise(ok => glances.listen(0, '127.0.0.1', ok));
+  const at = String(glances.address().port);
+  pc3.send({ t: 'machine', host: 'http://x', port: at }); assert.match((await pc3.next('err')).msg, /http/);
+  pc3.send({ t: 'machine', host: '127.0.0.1', port: at, services: `Web:${at}, Nothing:1` });
+  const seen = await until(deck, 'machine', m => m.state === 'on');
+  assert.deepEqual([seen.cpu, seen.ram, seen.swap, seen.services], [7, 60, 3, [{ name: 'Web', ok: true }, { name: 'Nothing', ok: false }]]);
+  assert.ok(!JSON.stringify(seen).includes('127.0.0.1'), 'devices never learn the address');
+  glances.close(); glances.closeAllConnections();
+  await until(deck, 'machine', m => m.state === 'offline' && m.cpu === null);
+  assert.match((await until(pc3, 'target', m => m.why)).why, /Glances/);
   // A second account joins the same list; removing one leaves the other
   pc3.send({ t: 'gmail', user: 'work@example.com', pass: PASS });
   box = await until(deck, 'mail', m => m.unread === 6);
@@ -131,6 +145,8 @@ try {
   await quit(); app = start(); await up();
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token }); await until(deck, 'mail', m => m.unread === 6);
   const pc4 = open(PC); await pc4.ready;
+  assert.equal((await until(pc4, 'target', m => m.target)).target.host, '127.0.0.1', 'the address survives a restart');
+  pc4.send({ t: 'machine', host: '' }); await until(deck, 'machine', m => m.state === 'off');
   pc4.send({ t: 'gmail_off', user: 'ME@example.com' }); await until(deck, 'mail', m => m.unread === 3 && m.state === 'on');
   pc4.send({ t: 'gmail_off', user: 'work@example.com' }); await until(pc4, 'gmail', m => !m.accounts.length);
   assert.equal((await until(deck, 'mail', m => m.state === 'off')).list.length, 0);

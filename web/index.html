@@ -27,7 +27,7 @@
 <dialog class="pane" id="sheet" aria-labelledby="sheetTitle"></dialog>
 
 <script type="module">
-import { connect, renderGrid, paint, live, icon, esc, mail, mailNote, chat, chatNote, mailTime, SERVICES } from './deck.js';
+import { connect, renderGrid, paint, live, icon, esc, mail, mailNote, chat, chatNote, mailTime, machine, machineNote } from './deck.js';
 import awakeSrc from './awake.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), sheet = $('sheet');
@@ -65,8 +65,9 @@ function openSheet(type) {
       mailNote() ? `<p>${esc(mailNote())}</p>` : mail.unread > mail.list.length ? `<p>Còn ${mail.unread - mail.list.length} thư chưa đọc nữa</p>` : [])
     : type === 'chat'
     ? chat.list.map(c => `<article><div><b>${esc(c.from)}</b><time>${mailTime(c.at)}</time></div>${esc(c.text)}<p>${esc(c.app)}</p></article>`).concat(chatNote() ? `<p>${esc(chatNote())}</p>` : [])
-    : SERVICES.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${esc(s.state)}</span></div></article>`);
-  sheet.innerHTML = `<header><h2 id="sheetTitle">${{ mail: 'Gmail', chat: 'Tin nhắn', mini: 'Dịch vụ trên Mini PC' }[type]}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
+    : machine.services.map(s => `<article><div><b>${esc(s.name)}</b><span class="${s.ok ? '' : 'warn'}">${s.ok ? 'Đang chạy' : 'Không trả lời'}</span></div></article>`)
+      .concat(`<p>${esc(machineNote() || 'Chưa thêm dịch vụ nào để theo dõi')}</p>`);
+  sheet.innerHTML = `<header><h2 id="sheetTitle">${{ mail: 'Gmail', chat: 'Tin nhắn', mini: 'Dịch vụ trên máy kia' }[type]}</h2><button class="chip">Đóng</button></header>${rows.join('')}`;
   sheet.showModal();
 }
 sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('.chip')) sheet.close(); });
@@ -172,6 +173,7 @@ if (onThisPc || token) send = connect({
   live(m) { const vol = live.vol; Object.assign(live, m); if (dragging) live.vol = vol; paint(grid); },
   mail: m => { Object.assign(mail, m); paint(grid); },
   chat: m => { Object.assign(chat, m); paint(grid); },
+  machine: m => { Object.assign(machine, m); paint(grid); },
   notify,
   err: m => toast(m.msg),
   denied() { localStorage.removeItem('deckToken'); history.replaceState(null, '', '/'); $('link').textContent = 'Chưa ghép'; notice('Thiết bị này chưa được ghép', howToPair); },

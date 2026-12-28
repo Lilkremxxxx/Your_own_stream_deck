@@ -50,13 +50,15 @@ export function mailTime(at) {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
   return d.toLocaleString('vi', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
 }
-export const SERVICES = [
-  { name: 'Bot Telegram', state: 'Đang chạy', ok: true },
-  { name: 'Web chính', state: 'Đang chạy', ok: true },
-  { name: 'API', state: '2 lỗi trong 1 giờ qua', ok: false },
-];
-// undefined = not connected yet, null = the PC has no such device. cpu, ram and swap are samples too.
-export const live = { muted: undefined, vol: undefined, playing: false, cpu: 23, ram: 71, swap: 12 };
+// The other computer. `state`: wait, off (none set), on or offline; cpu, ram and swap are percentages, or null.
+export const machine = { state: 'wait', cpu: null, ram: null, swap: null, services: [] };
+export function machineNote() {
+  const down = machine.services.filter(s => !s.ok).length;
+  return { off: 'Chưa chọn máy. Chọn trong cửa sổ Deck trên PC.', wait: 'Đang kết nối', offline: 'Mất kết nối',
+    on: down ? `${down} dịch vụ không trả lời` : machine.services.length ? 'Dịch vụ đều chạy' : '' }[machine.state] || '';
+}
+// undefined = not connected yet, null = the PC has no such device.
+export const live = { muted: undefined, vol: undefined, playing: false };
 
 // One live connection to the Deck service. `on` maps message types to handlers; returns a send function.
 export function connect(on, token) {
@@ -174,7 +176,7 @@ const inner = {
   folder: (it, pages) => `<span class="peek">${(pages[it.page]?.items || []).slice(0, 4).map(c =>
     `<i>${icon(TYPE_ICON[c.type] || c.icon)}</i>`).join('')}</span><span class="lb">${esc(it.label)}</span>`,
   vol: () => `<span class="fill"></span><span class="ic">${icon('volume')}</span><span class="lb" data-vol></span>`,
-  mini: it => `<span class="hd">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft warn">Dữ liệu mẫu</span>`,
+  mini: it => `<span class="hd">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft"></span>`,
   mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   chat: it => `<span class="hd">${icon('chat')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   media: (it, _, edit) => {
@@ -218,9 +220,13 @@ export function paint(root) {
   inbox('.t-chat', chat.list.length ? `${chat.list.length} tin` : '', false, chatNote(), chat.list.slice(0, 3).map(c => [c.from, c.text || c.app]));
   root.querySelectorAll('.t-media').forEach(t => t.classList.toggle('playing', live.playing));
   root.querySelectorAll('.meter').forEach(m => {
-    const v = live[m.dataset.m];
-    m.style.setProperty('--v', v / 100);
+    const v = machine[m.dataset.m];
+    m.style.setProperty('--v', (v ?? 0) / 100);
     m.classList.toggle('high', v >= 85);
-    m.querySelector('em').textContent = `${Math.round(v)}%`;
+    m.querySelector('em').textContent = v == null ? '–' : `${Math.round(v)}%`;
+  });
+  root.querySelectorAll('.t-mini .ft').forEach(f => {
+    f.textContent = machineNote();
+    f.classList.toggle('warn', machine.state === 'offline' || machine.services.some(s => !s.ok));
   });
 }

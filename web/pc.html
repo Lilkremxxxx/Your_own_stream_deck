@@ -31,6 +31,16 @@
     </form>
     <h2>Messenger, Instagram</h2>
     <div id="chat"></div>
+    <h2>Theo dõi máy khác</h2>
+    <form id="machine">
+      <p class="note" id="mNote"></p>
+      <label class="field"><span>IP hoặc tên máy trong Tailscale</span><input id="mHost" required autocomplete="off" spellcheck="false" placeholder="100.x.y.z"></label>
+      <label class="field"><span>Cổng Glances</span><input id="mPort" required inputmode="numeric" autocomplete="off" value="61208"></label>
+      <label class="field"><span>Dịch vụ cần xem (tên:cổng, không bắt buộc)</span><input id="mServices" autocomplete="off" spellcheck="false" placeholder="Web:80, API:3000"></label>
+      <button class="btn wide">Theo dõi</button>
+      <button class="btn wide" type="button" id="mStop" hidden>Ngừng theo dõi</button>
+      <p class="note">Máy kia cần chạy Glances: <code>glances -w -B IP-Tailscale-của-máy-đó</code></p>
+    </form>
     <h2>Khởi động</h2>
     <label class="check"><input type="checkbox" id="auto"> Tự chạy cùng Windows</label>
   </aside>
@@ -44,7 +54,7 @@
 <dialog class="pane" id="qr" aria-labelledby="qrTitle"></dialog>
 
 <script type="module">
-import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, chat, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, chat, machine, icon, esc, PICKABLE, COLORS } from './deck.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
 let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
@@ -53,7 +63,7 @@ const shape = () => phone ? 'p' : 'l';
 const LIB = [
   ['key', 'Phím tắt, macro', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
   ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
-  ['mini', 'Theo dõi Mini PC', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
+  ['mini', 'Theo dõi máy khác', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
   ['chat', 'Messenger, Instagram', 'chat', 2, 2],
 ];
 // Windows keeps these for itself, so they cannot be recorded by pressing them.
@@ -265,6 +275,16 @@ $('gmail').onsubmit = e => {
   if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) $('gPass').value = '';
 };
 $('mails').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'gmail_off', user: b.dataset.user }); };
+$('machine').onsubmit = e => {
+  e.preventDefault();
+  send({ t: 'machine', host: $('mHost').value, port: $('mPort').value, services: $('mServices').value });
+};
+$('mStop').onclick = () => send({ t: 'machine', host: '' });
+let target;
+function drawMachine(why) {
+  $('mNote').textContent = why || { off: 'Chưa theo dõi máy nào', wait: 'Đang kết nối', on: 'Đang theo dõi', offline: 'Mất kết nối' }[machine.state];
+  $('mNote').classList.toggle('warn', !!why);
+}
 function drawChat() {
   const settings = '<button class="btn wide">Mở cài đặt thông báo</button>';
   $('chat').innerHTML = {
@@ -301,6 +321,16 @@ const send = connect({
   },
   mail(m) { Object.assign(mail, m); paint(grid); },
   chat(m) { const was = chat.state; Object.assign(chat, m); paint(grid); if (was !== chat.state) drawChat(); },
+  machine(m) { Object.assign(machine, m); paint(grid); },
+  target(m) {
+    // Refill the form only when the address itself changed, never while someone is typing.
+    if (JSON.stringify(m.target) !== target) {
+      target = JSON.stringify(m.target);
+      $('mHost').value = m.target?.host ?? ''; $('mPort').value = m.target?.port ?? '61208'; $('mServices').value = m.target?.services ?? '';
+      $('mStop').hidden = !m.target;
+    }
+    drawMachine(m.why);
+  },
   gmail(m) { if (JSON.stringify(m) !== JSON.stringify(gmail)) { gmail = m; drawGmail(); } },
   autostart: m => { $('auto').checked = m.on; },
   err: m => toast(m.msg),

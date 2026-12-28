@@ -81,6 +81,14 @@ fn sort_out(app: &str, texts: &[String]) -> Option<(&'static str, String, String
 mod tests {
     use super::*;
 
+    /// Needs a signed-in Windows desktop: `build.ps1 test -- --ignored`. Prints no message text.
+    #[test]
+    #[ignore]
+    fn windows_lets_us_read() {
+        let list = thread::spawn(read).join().unwrap().expect("reading failed");
+        println!("allowed: {}, ours: {}", list.is_some(), list.map_or(0, |l| l.len()));
+    }
+
     #[test]
     fn only_messenger_and_instagram_get_through() {
         let of = |app: &str, texts: &[&str]| sort_out(app, &texts.iter().map(|t| t.to_string()).collect::<Vec<_>>());
