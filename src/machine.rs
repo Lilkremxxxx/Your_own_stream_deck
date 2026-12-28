@@ -1,4 +1,5 @@
-//! Watches one other computer: its load through Glances' web server (v5 or v4), its services by opening their ports.
+//! Watches computers: this one through Windows, others through Glances' web server (v5 or v4), and their services by opening
+//! the ports.
 use std::{
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream, ToSocketAddrs},
@@ -8,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::win::one_line;
+use crate::win::{self, one_line};
 
 const EVERY: Duration = Duration::from_secs(3);
 pub const PATIENCE: Duration = Duration::from_secs(4);
@@ -22,7 +23,10 @@ const MAX_SERVICES: usize = 12;
 pub struct Place { host: String, port: u16 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Target { pub at: Place, pub services: Vec<(String, Place)> }
+pub struct Target { pub id: String, pub name: String, pub at: Place, pub services: Vec<(String, Place)> }
+
+/// The id of the PC that Deck runs on. It is always in the list.
+pub const HERE: &str = "pc";
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Load { pub cpu: f64, pub ram: f64, pub swap: f64 }
@@ -87,15 +91,20 @@ impl Place {
 
 impl Target {
     pub fn from_json(v: &Value) -> Option<Self> {
+        let (id, name) = (v["id"].as_str()?.to_owned(), v["name"].as_str()?.to_owned());
         let at = Place::machine(v["link"].as_str()?).ok()?;
         let services = v["services"].as_array()?.iter()
             .filter_map(|s| Some((s["name"].as_str()?.to_owned(), Place::service(s["link"].as_str()?, &at).ok()?))).collect();
-        Some(Self { at, services })
+        Some(Self { id, name, at, services })
     }
 
     pub fn json(&self) -> Value {
         let services: Vec<_> = self.services.iter().map(|(name, at)| json!({ "name": name, "link": at.to_string() })).collect();
-        json!({ "link": self.at.to_string(), "services": services })
+        json!({ "id": self.id, "name": self.name, "link": self.at.to_string(), "services": services })
+    }
+
+    pub fn here() -> Self {
+        Self { id: HERE.into(), name: "PC này".into(), at: Place::machine("127.0.0.1").expect("loopback"), services: vec![] }
     }
 
     pub fn add(&mut self, name: &str, at: Place) -> Result<(), String> {
@@ -109,11 +118,13 @@ impl Target {
 
 /// Runs until `tell` returns false.
 pub fn watch(target: Target, mut tell: impl FnMut(News) -> bool + Send + 'static) {
+    let mut cpu = win::Cpu::default();
     thread::spawn(move || loop {
         let start = Instant::now();
         let news = thread::scope(|s| {
             let up: Vec<_> = target.services.iter().map(|(_, at)| s.spawn(|| connect(at).is_ok())).collect();
-            News { load: load(&target.at), services: up.into_iter().map(|t| t.join().unwrap_or(false)).collect() }
+            let load = if target.id == HERE { win::load(&mut cpu) } else { load(&target.at) };
+            News { load, services: up.into_iter().map(|t| t.join().unwrap_or(false)).collect() }
         });
         if !tell(news) { return; }
         thread::sleep(EVERY.saturating_sub(start.elapsed()).max(Duration::from_secs(1)));
@@ -188,10 +199,16 @@ mod tests {
         let at = Place::machine("mini").unwrap();
         let s = |s: &str| Place::service(s, &at).map(|p| p.to_string());
         assert_eq!([s("3000"), s("https://example.com/x"), s("http://example.com"), s("other:81")].map(Result::unwrap), ["mini:3000", "example.com:443", "example.com:80", "other:81"]);
-        let mut t = Target { at: at.clone(), services: vec![] };
+        let mut t = Target { id: "a".into(), name: "Mini".into(), at: at.clone(), services: vec![] };
         t.add(" Web\n", Place::service("80", &at).unwrap()).unwrap();
         assert!(t.add("again", Place::service("mini:80", &at).unwrap()).is_err());
         assert_eq!(Target::from_json(&t.json()), Some(t));
+    }
+
+    #[test]
+    fn this_pc() {
+        let l = win::load(&mut win::Cpu::default()).unwrap();
+        assert!([l.cpu, l.ram, l.swap].iter().all(|n| (0.0..=100.0).contains(n)) && l.ram > 0.0, "{l:?}");
     }
 
     #[test]

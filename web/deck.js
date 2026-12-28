@@ -47,12 +47,15 @@ export function mailTime(at) {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
   return d.toLocaleString('vi', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
 }
-// The other computer. `state`: wait, off (none set), on or offline; cpu, ram and swap are percentages, or null.
-export const machine = { state: 'wait', cpu: null, ram: null, swap: null, services: [] };
-export function machineNote() {
-  const down = machine.services.filter(s => !s.ok).length;
-  return { off: 'Chưa chọn máy. Chọn trong cửa sổ Deck trên PC.', wait: 'Đang kết nối', offline: 'Mất kết nối',
-    on: down ? `${down} dịch vụ không trả lời` : machine.services.length ? 'Dịch vụ đều chạy' : '' }[machine.state] || '';
+// The computers being watched, or null before the PC has said. Each has id, name, state (wait, on, offline), services,
+// and cpu, ram and swap as percentages or null.
+export const machines = { list: null };
+// A tile that has not chosen a computer shows the first one that is not the PC itself.
+export const machineOf = id => machines.list?.find(m => id ? m.id === id : m.id !== 'pc');
+export function machineNote(m) {
+  if (!m) return machines.list ? 'Chưa chọn máy. Chọn trong cửa sổ Deck trên PC.' : 'Đang kết nối';
+  const down = m.services.filter(s => !s.ok).length;
+  return { wait: 'Đang kết nối', offline: 'Mất kết nối', on: down ? `${down} dịch vụ không trả lời` : m.services.length ? 'Dịch vụ đều chạy' : '' }[m.state];
 }
 // undefined = not connected yet, null = the PC has no such device.
 export const live = { muted: undefined, vol: undefined, playing: false };
@@ -174,7 +177,7 @@ const inner = {
   folder: (it, pages) => `<span class="peek">${(pages[it.page]?.items || []).slice(0, 4).map(c =>
     `<i>${icon(TYPE_ICON[c.type] || c.icon)}</i>`).join('')}</span><span class="lb">${esc(it.label)}</span>`,
   vol: () => `<span class="fill"></span><span class="ic">${icon('volume')}</span><span class="lb" data-vol></span>`,
-  mini: it => `<span class="hd">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft"></span>`,
+  mini: it => `<span class="hd" data-machine="${esc(it.machine ?? '')}">${icon('server')}${esc(it.label)}</span>${meter('cpu', 'CPU')}${meter('ram', 'RAM')}${meter('swap', 'Swap')}<span class="ft"></span>`,
   mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   media: (it, _, edit) => {
     const t = edit ? 'span' : 'button';
@@ -216,19 +219,20 @@ export function paint(root) {
     });
   });
   root.querySelectorAll('.t-media').forEach(t => t.classList.toggle('playing', live.playing));
-  root.querySelectorAll('.meter').forEach(m => {
-    const v = machine[m.dataset.m];
-    m.style.setProperty('--v', (v ?? 0) / 100);
-    m.classList.toggle('high', v >= 85);
-    m.querySelector('em').textContent = v == null ? '–' : `${Math.round(v)}%`;
-  });
   root.querySelectorAll('.t-link').forEach(t => {
     const l = links[t.dataset.id];
     t.classList.toggle('up', !!l?.ok); t.classList.toggle('down', l?.ok === false);
     t.querySelector('small').textContent = t.classList.contains('arm') ? 'Chạm lần nữa để gửi' : l?.text ?? '';
   });
-  root.querySelectorAll('.t-mini .ft').forEach(f => {
-    f.textContent = machineNote();
-    f.classList.toggle('warn', machine.state === 'offline' || machine.services.some(s => !s.ok));
+  root.querySelectorAll('.t-mini').forEach(t => {
+    const m = machineOf(t.querySelector('.hd').dataset.machine), f = t.querySelector('.ft');
+    t.querySelectorAll('.meter').forEach(e => {
+      const v = m?.[e.dataset.m];
+      e.style.setProperty('--v', (v ?? 0) / 100);
+      e.classList.toggle('high', v >= 85);
+      e.querySelector('em').textContent = v == null ? '–' : `${Math.round(v)}%`;
+    });
+    f.textContent = machineNote(m);
+    f.classList.toggle('warn', m?.state === 'offline' || !!m?.services.some(s => !s.ok));
   });
 }

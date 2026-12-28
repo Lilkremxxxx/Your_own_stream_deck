@@ -47,9 +47,8 @@ enum Event { All(String), Pc(String), Layout }
 #[derive(Default)]
 struct Account { run: u32, user: String, state: &'static str, why: String, unread: usize, list: Vec<mail::Mail> }
 
-/// The other computer being watched. `run` is unique, as in `Account`.
-#[derive(Default)]
-struct Machine { run: u32, target: Option<machine::Target>, news: Option<machine::News> }
+/// A computer being watched. `run` is unique, as in `Account`.
+struct Machine { run: u32, target: machine::Target, news: Option<machine::News> }
 
 struct App {
     dir: PathBuf,
@@ -60,7 +59,7 @@ struct App {
     pair: Mutex<Option<(String, Instant)>>,
     live: Mutex<win::State>,
     gmail: Mutex<Vec<Account>>,
-    machine: Mutex<Machine>,
+    machines: Mutex<Vec<Machine>>,
     /// What each link button last showed, by button id: whether it works, and in words.
     links: Mutex<HashMap<String, Result<String, String>>>,
     look: mpsc::Sender<()>,
@@ -128,7 +127,7 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
         App {
             dir, layout: Mutex::new(layout), devices: Mutex::new(devices), bus, ui: Mutex::new(ui),
             lan: Mutex::default(), pair: Mutex::default(), live: Mutex::default(), running: Mutex::default(),
-            gmail: Mutex::default(), machine: Mutex::default(), links: Mutex::default(), look, auto: Mutex::default(),
+            gmail: Mutex::default(), machines: Mutex::default(), links: Mutex::default(), look, auto: Mutex::default(),
             win: win::start(move |s| if let Some(app) = weak.upgrade() {
                 *app.live.lock().unwrap() = s;
                 _ = app.bus.send(Event::All(live_msg(s)));
@@ -139,7 +138,9 @@ async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::A
     app.open_mail();
     watch_links(&app, looks);
     watch_front(&app);
-    if let Some(t) = load(&app.dir.join("machine.json")).and_then(|v| machine::Target::from_json(&v)) { app.watch_machine(t); }
+    let mut machines: Vec<_> = load(&app.dir.join("machine.json")).iter().filter_map(Value::as_array).flatten().filter_map(machine::Target::from_json).collect();
+    if machines.iter().all(|t| t.id != machine::HERE) { machines.insert(0, machine::Target::here()); }
+    for t in machines { app.watch_machine(t); }
     let hosts = Arc::new([format!("localhost:{}", port()), format!("127.0.0.1:{}", port())]);
     pc.set_nonblocking(true)?;
     axum::serve(nodelay(TcpListener::from_std(pc)?), router(Ctx { app, pc: true, hosts })).await
@@ -466,94 +467,123 @@ impl App {
         json!({ "t": "mail", "state": state, "unread": all.iter().map(|a| a.unread).sum::<usize>(), "bad": bad, "list": list }).to_string()
     }
 
-    fn machine_msg(&self) -> String {
-        let m = self.machine.lock().unwrap();
-        let (state, load) = match (&m.target, &m.news) {
-            (None, _) => ("off", None),
-            (_, None) => ("wait", None),
-            (_, Some(n)) => (if n.load.is_ok() { "on" } else { "offline" }, n.load.as_ref().ok()),
-        };
-        let ups = m.news.iter().flat_map(|n| &n.services);
-        let services: Vec<_> = m.target.iter().flat_map(|t| &t.services).zip(ups).map(|((name, _), ok)| json!({ "name": name, "ok": ok })).collect();
-        json!({ "t": "machine", "state": state, "cpu": load.map(|l| l.cpu), "ram": load.map(|l| l.ram), "swap": load.map(|l| l.swap),
-            "services": services }).to_string()
+    /// Devices learn each computer's name and state, never its address.
+    fn machines_msg(&self) -> String {
+        let list: Vec<_> = self.machines.lock().unwrap().iter().map(|m| {
+            let load = m.news.as_ref().and_then(|n| n.load.as_ref().ok());
+            let state = match &m.news { None => "wait", Some(_) if load.is_some() => "on", Some(_) => "offline" };
+            let ups = m.news.iter().flat_map(|n| &n.services);
+            let services: Vec<_> = m.target.services.iter().zip(ups).map(|((name, _), ok)| json!({ "name": name, "ok": ok })).collect();
+            json!({ "id": m.target.id, "name": m.target.name, "state": state, "cpu": load.map(|l| l.cpu), "ram": load.map(|l| l.ram),
+                "swap": load.map(|l| l.swap), "services": services })
+        }).collect();
+        json!({ "t": "machines", "list": list }).to_string()
     }
 
-    /// For the PC only: the address, and why it cannot be reached.
-    fn target_msg(&self) -> String {
-        let m = self.machine.lock().unwrap();
-        let why = m.news.as_ref().and_then(|n| n.load.as_ref().err());
-        json!({ "t": "target", "target": m.target.as_ref().map(|t| t.json()), "why": why }).to_string()
+    /// For the PC only: the addresses, and why one cannot be reached.
+    fn targets_msg(&self) -> String {
+        let list: Vec<_> = self.machines.lock().unwrap().iter().map(|m| {
+            let mut t = m.target.json();
+            t["why"] = json!(m.news.as_ref().and_then(|n| n.load.as_ref().err()));
+            t
+        }).collect();
+        json!({ "t": "targets", "list": list }).to_string()
     }
 
-    fn tell_machine(&self) {
-        _ = self.bus.send(Event::All(self.machine_msg()));
-        _ = self.bus.send(Event::Pc(self.target_msg()));
+    fn tell_machines(&self) {
+        _ = self.bus.send(Event::All(self.machines_msg()));
+        _ = self.bus.send(Event::Pc(self.targets_msg()));
     }
 
+    /// Starts watching a computer, in place of the one with the same id.
     fn watch_machine(self: &Arc<Self>, target: machine::Target) {
-        let run = {
-            let mut m = self.machine.lock().unwrap();
-            *m = Machine { run: m.run + 1, target: Some(target.clone()), news: None };
-            m.run
-        };
-        self.tell_machine();
+        static RUN: AtomicU32 = AtomicU32::new(0);
+        let run = RUN.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut all = self.machines.lock().unwrap();
+            let new = Machine { run, target: target.clone(), news: None };
+            match all.iter_mut().find(|m| m.target.id == target.id) { Some(m) => *m = new, None => all.push(new) }
+        }
+        self.tell_machines();
         let app = Arc::downgrade(self);
         let (mut whole, mut parts) = (Health::default(), target.services.iter().map(|_| Health::default()).collect::<Vec<_>>());
         machine::watch(target.clone(), move |news| {
             let Some(app) = app.upgrade() else { return false };
-            if app.machine.lock().unwrap().run != run { return false; }
+            {
+                let mut all = app.machines.lock().unwrap();
+                let Some(m) = all.iter_mut().find(|m| m.run == run) else { return false };
+                let same = m.news.as_ref() == Some(&news);
+                m.news = Some(news.clone());
+                drop(all);
+                if !same { app.tell_machines(); }
+            }
             if lan_ip().is_some() {
                 if let Some(up) = whole.see(news.load.is_ok()) {
-                    app.alert(target.at.host(), up, if up { "Đã kết nối lại" } else { "Mất kết nối" });
+                    app.alert(&target.name, up, if up { "Đã kết nối lại" } else { "Mất kết nối" });
                 }
                 // When the whole computer is gone, one alert is enough.
                 if news.load.is_ok() || news.services.contains(&true) {
                     for ((h, (name, _)), ok) in parts.iter_mut().zip(&target.services).zip(&news.services) {
-                        if let Some(up) = h.see(*ok) { app.alert(name, up, if up { "Đã chạy lại" } else { "Không trả lời" }); }
+                        if let Some(up) = h.see(*ok) { app.alert(&format!("{name} · {}", target.name), up, if up { "Đã chạy lại" } else { "Không trả lời" }); }
                     }
                 }
             }
-            {
-                let mut m = app.machine.lock().unwrap();
-                if m.run != run { return false; }
-                if m.news.as_ref() == Some(&news) { return true; }
-                m.news = Some(news);
-            }
-            app.tell_machine();
             true
         });
     }
 
-    /// `None` stops watching.
-    fn set_machine(self: &Arc<Self>, target: Option<machine::Target>) -> Result<(), String> {
-        let path = self.dir.join("machine.json");
-        if let Some(t) = target {
-            save(&path, &t.json())?;
-            self.watch_machine(t);
-            return Ok(());
-        }
-        if path.exists() { fs::remove_file(&path).map_err(|e| format!("Không xóa được: {e}"))?; }
-        {
-            let mut m = self.machine.lock().unwrap();
-            *m = Machine { run: m.run + 1, ..Machine::default() };
-        }
-        self.tell_machine();
+    fn save_machines(&self, change: impl FnOnce(&mut Vec<machine::Target>)) -> Result<(), String> {
+        let mut all: Vec<_> = self.machines.lock().unwrap().iter().map(|m| m.target.clone()).collect();
+        change(&mut all);
+        save(&self.dir.join("machine.json"), &all.iter().map(machine::Target::json).collect())
+    }
+
+    fn add_machine(self: &Arc<Self>, link: &str, name: &str) -> Result<(), String> {
+        let at = Place::machine(link)?;
+        let name = win::one_line(name.trim(), 30);
+        let name = {
+            let all = self.machines.lock().unwrap();
+            if all.len() > 12 { return Err("Tối đa 12 máy".into()); }
+            if all.iter().any(|m| m.target.id != machine::HERE && m.target.at == at) { return Err("Máy này đã có".into()); }
+            let free = |n: &str| all.iter().all(|m| m.target.name != n);
+            if name.is_empty() { (1..).map(|i| format!("Máy {i}")).find(|n| free(n)).unwrap_or_default() }
+            else if free(&name) { name } else { return Err(format!("Đã có máy tên {name}")); }
+        };
+        let new = machine::Target { id: random_hex(), name, at, services: vec![] };
+        self.save_machines(|all| all.push(new.clone()))?;
+        self.watch_machine(new);
         Ok(())
     }
 
-    fn target(&self) -> Result<machine::Target, String> {
-        self.machine.lock().unwrap().target.clone().ok_or("Chưa thêm máy nào".into())
+    fn remove_machine(&self, id: &str) -> Result<(), String> {
+        if id == machine::HERE { return Err("Không bỏ được PC này".into()); }
+        self.save_machines(|all| all.retain(|t| t.id != id))?;
+        self.machines.lock().unwrap().retain(|m| m.target.id != id);
+        self.tell_machines();
+        Ok(())
+    }
+
+    /// Changes the services of one computer; the others are left alone.
+    fn edit_machine(self: &Arc<Self>, id: &str, change: impl FnOnce(&mut machine::Target) -> Result<(), String>) -> Result<(), String> {
+        let mut new = self.target(id)?;
+        change(&mut new)?;
+        self.save_machines(|all| for t in all { if t.id == id { *t = new.clone(); } })?;
+        self.watch_machine(new);
+        Ok(())
+    }
+
+    fn target(&self, id: &str) -> Result<machine::Target, String> {
+        self.machines.lock().unwrap().iter().find(|m| m.target.id == id).map(|m| m.target.clone()).ok_or("Không tìm thấy máy này".into())
     }
 
     /// Tries a link before it is added, away from the server's only thread, and answers the PC with `checked`.
-    fn check(self: &Arc<Self>, kind: &str, link: &str) {
+    fn check(self: &Arc<Self>, kind: &str, link: &str, id: &str) {
         if kind == "link" {
             let (app, parsed, link) = (self.clone(), Link::parse(link), link.to_owned());
             thread::spawn(move || app.checked("link", &link, parsed.and_then(|l| l.watch())));
             return;
         }
-        let place = if kind == "service" { self.target().and_then(|t| Place::service(link, &t.at)) } else { Place::machine(link) };
+        let place = if kind == "service" { self.target(id).and_then(|t| Place::service(link, &t.at)) } else { Place::machine(link) };
         let (app, kind, link) = (self.clone(), kind.to_owned(), link.to_owned());
         thread::spawn(move || {
             let answer = place.and_then(|p| if kind == "service" { p.check_port() } else { p.check_load() });
@@ -720,22 +750,11 @@ impl App {
             }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
-            "check" if pc => { self.check(text("kind"), text("link")); Ok(()) }
-            "machine" if pc => {
-                let services = self.target().map(|t| t.services).unwrap_or_default();
-                self.set_machine(Some(machine::Target { at: Place::machine(text("link"))?, services }))
-            }
-            "machine_off" if pc => self.set_machine(None),
-            "service" if pc => {
-                let mut t = self.target()?;
-                t.add(text("name"), Place::service(text("link"), &t.at)?)?;
-                self.set_machine(Some(t))
-            }
-            "service_off" if pc => {
-                let mut t = self.target()?;
-                t.services.retain(|s| s.1.to_string() != text("link"));
-                self.set_machine(Some(t))
-            }
+            "check" if pc => { self.check(text("kind"), text("link"), text("id")); Ok(()) }
+            "machine" if pc => self.add_machine(text("link"), text("name")),
+            "machine_off" if pc => self.remove_machine(text("id")),
+            "service" if pc => self.edit_machine(text("id"), |t| t.add(text("name"), Place::service(text("link"), &t.at)?)),
+            "service_off" if pc => self.edit_machine(text("id"), |t| { t.services.retain(|s| s.1.to_string() != text("link")); Ok(()) }),
             "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
                 _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0, "to": "" }).to_string()));
@@ -868,14 +887,14 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
             let live = *app.live.lock().unwrap();
             say(sock, live_msg(live)).await?;
             say(sock, app.mail_msg()).await?;
-            say(sock, app.machine_msg()).await?;
+            say(sock, app.machines_msg()).await?;
             say(sock, app.links_msg()).await?;
             say(sock, app.auto_msg()).await?;
             if pc {
                 say(sock, app.devices_msg()).await?;
                 say(sock, autostart_msg()).await?;
                 say(sock, app.gmail_msg()).await?;
-                say(sock, app.target_msg()).await?;
+                say(sock, app.targets_msg()).await?;
             }
             fresh = false;
         }

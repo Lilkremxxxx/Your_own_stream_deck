@@ -30,7 +30,7 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 - `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
 - `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
 - `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
-- `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, theo dõi máy khác và link.
+- `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, theo dõi máy và link.
 - `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
 
 Thiết bị chỉ gửi mã nút. Phím tắt, macro và link nằm trên PC, không gửi xuống thiết bị, và chỉ PC sửa được.
@@ -42,18 +42,19 @@ Thiết bị chỉ gửi mã nút. Phím tắt, macro và link nằm trên PC, k
 
 Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
 
-## Theo dõi máy khác
+## Theo dõi máy
 
-Xem CPU, RAM, swap và các dịch vụ của một máy khác, ví dụ mini PC hay server, chạy Windows, Linux hoặc macOS. Hai máy nối nhau qua [Tailscale](https://tailscale.com) hoặc cùng mạng nhà.
+Xem CPU, RAM, swap và các dịch vụ của nhiều máy cùng lúc. **PC này** có sẵn, không cần cài gì. Máy khác, ví dụ mini PC hay server, chạy Windows, Linux hoặc macOS đều được. Hai máy nối nhau qua [Tailscale](https://tailscale.com) hoặc cùng mạng nhà.
 
-1. Trên máy cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5, cần Python; bản 5 cần Python 3.11 trở lên) rồi chạy, thay bằng IP Tailscale của chính máy đó:
+1. Trên máy khác cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5, cần Python; bản 5 cần Python 3.11 trở lên) rồi chạy, thay bằng IP Tailscale của chính máy đó:
 
    ```
    pip install "glances[web]"
    glances -w -B 100.x.y.z
    ```
 
-2. Trong cửa sổ Deck, mở mục **Theo dõi máy khác**, dán link hoặc IP của máy, bấm **Kiểm tra** rồi **Thêm máy này**. Sau đó thêm từng dịch vụ cũng theo cách đó: dán link, hoặc chỉ nhập số cổng trên máy ấy.
+2. Trong cửa sổ Deck, mở mục **Theo dõi máy**, dán link hoặc IP của máy, đặt tên, bấm **Kiểm tra** rồi **Thêm máy này**. Bấm vào một máy để thêm dịch vụ của nó cũng theo cách đó: dán link, hoặc chỉ nhập số cổng trên máy ấy.
+3. Mỗi nút **Theo dõi máy** hiện một máy: bấm vào nút rồi chọn ở mục **Máy**. Thiết bị chỉ nhận tên máy và số liệu, không nhận địa chỉ.
 
 Glances không hỏi mật khẩu, ai vào được địa chỉ đó đều xem được thông tin máy. Vì vậy hãy dùng `-B` với IP Tailscale, đừng dùng `0.0.0.0`. Deck chưa hỗ trợ Glances có đặt mật khẩu. "Đang chạy" nghĩa là cổng có trả lời, không phải dịch vụ không có lỗi.
 

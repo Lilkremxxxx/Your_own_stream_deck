@@ -70,7 +70,7 @@ try {
   deck.send({ t: 'layout', pages }); assert.ok(await deck.next('err'), 'devices cannot edit the layout');
   assert.ok(await deck.next('layout'), 'a refused edit gets the real layout back');
   deck.send({ t: 'autostart', on: true }); assert.ok(await deck.next('err'), 'devices cannot change startup');
-  for (const t of ['check', 'machine', 'machine_off', 'service', 'service_off']) { deck.send({ t, kind: 'machine', link: '127.0.0.1:1' }); assert.ok(await deck.next('err'), `devices cannot ${t}`); }
+  for (const t of ['check', 'machine', 'machine_off', 'service', 'service_off']) { deck.send({ t, kind: 'machine', link: '127.0.0.1:1', id: 'pc' }); assert.ok(await deck.next('err'), `devices cannot ${t}`); }
   deck.send({ t: 'revoke', id: 'x' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'missing' }); assert.ok(await deck.next('err'));
   deck.send({ t: 'press', id: 'fgame' }); assert.ok(await deck.next('err'));
@@ -127,25 +127,40 @@ try {
   assert.equal(box.list[0].subject, 'while offline', 'the account survives a restart');
   const pc3 = open(PC); await pc3.ready;
   assert.ok(!JSON.stringify([await pc3.next('gmail'), await pc3.next('mail')]).includes(PASS), 'the password never comes back out');
-  // Another computer: Glances v4 here (404 for v5), one service up and one down
-  const glances = createServer((q, r) => { const ok = q.url === '/api/4/quicklook'; r.writeHead(ok ? 200 : 404).end(ok ? '{"cpu":7.4,"mem":60.4,"swap":3.1}' : '{}'); });
-  await new Promise(ok => glances.listen(0, '127.0.0.1', ok));
-  const at = String(glances.address().port);
-  const check = async (kind, link) => { pc3.send({ t: 'check', kind, link }); return (await until(pc3, 'checked', m => m.for === link)).ok; };
+  // Computers: this PC, one with Glances v4 (404 for v5), and one with v5
+  const glances = async (v, body) => {
+    const s = createServer((q, r) => { const ok = q.url === `/api/${v}/quicklook`; r.writeHead(ok ? 200 : 404).end(ok ? body : '{}'); });
+    await new Promise(ok => s.listen(0, '127.0.0.1', ok));
+    return { at: String(s.address().port), stop() { s.close(); s.closeAllConnections(); } };
+  };
+  const four = await glances(4, '{"cpu":7.4,"mem":60.4,"swap":3.1}'), five = await glances(5, '{"cpu":55,"mem":20,"swap":null}'), at = four.at;
+  const check = async (kind, link, id) => { pc3.send({ t: 'check', kind, link, id }); return (await until(pc3, 'checked', m => m.for === link)).ok; };
+  const machine = (m, name) => m.list.find(x => x.name === name);
+  const own = machine(await until(deck, 'machines', m => machine(m, 'PC này')?.state === 'on'), 'PC này');
+  assert.ok(own.id === 'pc' && own.ram > 0 && [own.cpu, own.ram, own.swap].every(n => n >= 0 && n <= 100), 'this PC needs no setup');
   assert.equal(await check('machine', 'not a link'), false);
   assert.equal(await check('machine', '127.0.0.1:1'), false);
   assert.equal(await check('machine', `http://127.0.0.1:${at}/`), true);
-  pc3.send({ t: 'service', link: '80' }); assert.ok(await pc3.next('err'), 'a service needs a computer first');
-  pc3.send({ t: 'machine', link: `http://127.0.0.1:${at}/` }); await until(deck, 'machine', m => m.state === 'on');
-  assert.deepEqual([await check('service', at), await check('service', '1')], [true, false]);
-  pc3.send({ t: 'service', link: at, name: 'Web' }); pc3.send({ t: 'service', link: '1', name: 'Nothing' });
-  const seen = await until(deck, 'machine', m => m.state === 'on' && m.services.length === 2);
-  assert.deepEqual([seen.cpu, seen.ram, seen.swap, seen.services], [7, 60, 3, [{ name: 'Web', ok: true }, { name: 'Nothing', ok: false }]]);
+  pc3.send({ t: 'service', link: '80', id: 'nope' }); assert.ok(await pc3.next('err'), 'a service needs a computer');
+  pc3.send({ t: 'machine_off', id: 'pc' }); assert.ok(await pc3.next('err'), 'this PC stays');
+  pc3.send({ t: 'machine', link: `http://127.0.0.1:${at}/`, name: 'Mini' }); pc3.send({ t: 'machine', link: `127.0.0.1:${five.at}` });
+  const two = await until(deck, 'machines', m => m.list.length === 3 && m.list.every(x => x.state === 'on'));
+  assert.deepEqual([machine(two, 'Mini'), machine(two, 'Máy 1')].map(m => [m.cpu, m.ram, m.swap]), [[7, 60, 3], [55, 20, 0]]);
+  pc3.send({ t: 'machine', link: `127.0.0.1:${at}` }); assert.match((await pc3.next('err')).msg, /đã có/);
+  pc3.send({ t: 'machine', link: '127.0.0.1:9', name: 'Mini' }); assert.match((await pc3.next('err')).msg, /Mini/, 'names tell alerts apart');
+  const mini = machine(two, 'Mini').id;
+  assert.deepEqual([await check('service', at, mini), await check('service', '1', mini), await check('service', at, 'pc')], [true, false, true]);
+  pc3.send({ t: 'service', id: mini, link: at, name: 'Web' }); pc3.send({ t: 'service', id: mini, link: '1', name: 'Nothing' }); pc3.send({ t: 'service', id: 'pc', link: at, name: 'Web' });
+  const seen = await until(deck, 'machines', m => machine(m, 'Mini').services.length === 2 && machine(m, 'PC này').services.length === 1);
+  assert.deepEqual(machine(seen, 'Mini').services, [{ name: 'Web', ok: true }, { name: 'Nothing', ok: false }]);
+  assert.equal(machine(seen, 'Máy 1').state, 'on', 'changing one computer leaves the others alone');
   assert.ok(!JSON.stringify(seen).includes('127.0.0.1'), 'devices never learn the address');
-  glances.close(); glances.closeAllConnections();
-  await until(deck, 'machine', m => m.state === 'offline' && m.cpu === null);
-  assert.equal((await until(deck, 'notify', m => m.kind === 'alert' && m.from === '127.0.0.1')).up, false, 'a lost computer raises an alert');
-  assert.match((await until(pc3, 'target', m => m.why)).why, /Glances/);
+  four.stop();
+  const lost = await until(deck, 'machines', m => machine(m, 'Mini').state === 'offline');
+  assert.deepEqual([machine(lost, 'Mini').cpu, machine(lost, 'Máy 1').state], [null, 'on']);
+  const warned = [await until(deck, 'notify', m => m.kind === 'alert'), await until(deck, 'notify', m => m.kind === 'alert')];
+  assert.deepEqual(warned.map(m => [m.from, m.up]).sort(), [['Mini', false], ['Web · PC này', false]], 'alerts name the computer, not its address');
+  assert.match((await until(pc3, 'targets', m => machine(m, 'Mini')?.why)).list[1].why, /Glances/);
   // A page follows its programs; devices learn only which page
   assert.equal((await fetch(`http://${LAN}/windows`)).status, 404, 'devices cannot list open programs');
   assert.ok((await (await fetch(`http://${PC}/windows`)).json()).every(w => w.length === 2 && w[0] === w[0].toLowerCase() && w[1]));
@@ -194,9 +209,11 @@ try {
   await quit(); app = start(); await up();
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token }); await until(deck, 'mail', m => m.unread === 6);
   const pc4 = open(PC); await pc4.ready;
-  assert.equal((await until(pc4, 'target', m => m.target)).target.services.length, 2, 'the computer survives a restart');
-  pc4.send({ t: 'service_off', link: '127.0.0.1:1' }); await until(pc4, 'target', m => m.target?.services.length === 1);
-  pc4.send({ t: 'machine_off' }); await until(deck, 'machine', m => m.state === 'off');
+  const kept = m => m.list.map(x => [x.name, x.services.length]);
+  assert.deepEqual(kept(await pc4.next('targets')), [['PC này', 1], ['Mini', 2], ['Máy 1', 0]], 'the computers survive a restart');
+  pc4.send({ t: 'service_off', id: mini, link: '127.0.0.1:1' }); await until(pc4, 'targets', m => machine(m, 'Mini').services.length === 1);
+  pc4.send({ t: 'machine_off', id: mini }); assert.deepEqual(kept(await until(pc4, 'targets', m => m.list.length === 2)), [['PC này', 1], ['Máy 1', 0]]);
+  five.stop();
   pc4.send({ t: 'gmail_off', user: 'ME@example.com' }); await until(deck, 'mail', m => m.unread === 3 && m.state === 'on');
   pc4.send({ t: 'gmail_off', user: 'work@example.com' }); await until(pc4, 'gmail', m => !m.accounts.length);
   assert.equal((await until(deck, 'mail', m => m.state === 'off')).list.length, 0);

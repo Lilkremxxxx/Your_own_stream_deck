@@ -1,7 +1,7 @@
 // node web/deck.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { arrange, SHAPES, esc } from './deck.js';
+import { arrange, SHAPES, esc, machines, machineOf } from './deck.js';
 
 // Places the tiles, checks that none overlap or stick out, and returns their cells by id.
 let n = 0;
@@ -40,4 +40,6 @@ for (const s in SHAPES) {
   }
 }
 assert.equal(esc('<b>"'), '&#60;b&#62;&#34;');
+machines.list = [{ id: 'pc' }, { id: 'a' }, { id: 'b' }];
+assert.deepEqual([machineOf('pc'), machineOf('b'), machineOf(''), machineOf('gone')].map(m => m?.id), ['pc', 'b', 'a', undefined]);
 console.log('ok');

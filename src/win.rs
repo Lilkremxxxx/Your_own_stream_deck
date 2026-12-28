@@ -1,5 +1,5 @@
 //! Everything that touches Windows. One thread owns COM, so audio objects never cross threads.
-use std::{sync::mpsc, thread, time::Duration};
+use std::{ffi::c_void, sync::mpsc, thread, time::Duration};
 use tokio::sync::oneshot;
 use windows::{
     Media::Control::{
@@ -7,14 +7,16 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
     },
     Win32::{
-        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND, HWND, LPARAM},
+        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND, FILETIME, HWND, LPARAM},
         Security::Credentials::*,
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
-        System::{Com::*, Registry::*, Shutdown::LockWorkStation, Threading::*},
+        System::{Com::*, ProcessStatus::*, Registry::*, Shutdown::LockWorkStation, SystemInformation::*, Threading::*},
         UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
     core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
 };
+
+use crate::machine::Load;
 
 type Result<T> = std::result::Result<T, String>;
 pub type Request = (Cmd, oneshot::Sender<Result<()>>);
@@ -422,6 +424,43 @@ pub fn front(last: &mut Option<(String, u32)>) -> Option<String> {
     unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
     if last.as_ref().is_none_or(|l| l.1 != pid) { *last = program(w); }
     last.as_ref().filter(|l| l.1 != std::process::id()).map(|l| l.0.clone())
+}
+
+/// How long the processors have been idle and running so far; their use is the change between two looks.
+#[derive(Default)]
+pub struct Cpu { idle: u64, all: u64 }
+
+impl Cpu {
+    fn percent(&mut self) -> windows::core::Result<f64> {
+        let (mut idle, mut kernel, mut user) = Default::default();
+        // Kernel time includes the idle time.
+        unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }?;
+        let n = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        let now = Self { idle: n(idle), all: n(kernel) + n(user) };
+        let (idle, all) = (now.idle.saturating_sub(self.idle), now.all.saturating_sub(self.all));
+        *self = now;
+        Ok(if all == 0 { 0.0 } else { 100.0 * (1.0 - idle as f64 / all as f64) })
+    }
+}
+
+/// The load of this PC. The first call takes half a second, to have something to compare with.
+pub fn load(cpu: &mut Cpu) -> Result<Load> {
+    unsafe extern "system" fn add(sum: *mut c_void, file: *mut ENUM_PAGE_FILE_INFORMATION, _: PCWSTR) -> BOOL {
+        let (sum, file) = unsafe { (&mut *sum.cast::<(usize, usize)>(), &*file) };
+        *sum = (sum.0 + file.TotalInUse, sum.1 + file.TotalSize);
+        true.into()
+    }
+    let read = |cpu: &mut Cpu| {
+        if cpu.all == 0 { cpu.percent()?; thread::sleep(Duration::from_millis(500)); }
+        let mut mem = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        unsafe { GlobalMemoryStatusEx(&mut mem) }?;
+        let mut swap = (0usize, 0usize);
+        // Fails when there is no page file, which is a swap use of 0.
+        _ = unsafe { EnumPageFilesW(Some(add), (&raw mut swap).cast()) };
+        let swap = 100.0 * swap.0 as f64 / swap.1.max(1) as f64;
+        Ok::<_, windows::core::Error>(Load { cpu: cpu.percent()?.clamp(0.0, 100.0).round(), ram: f64::from(mem.dwMemoryLoad), swap: swap.clamp(0.0, 100.0).round() })
+    };
+    read(cpu).map_err(|e| format!("Không đọc được số liệu của PC: {e}"))
 }
 
 pub const WIN: u16 = 0x5B;
