@@ -56,10 +56,10 @@ Deck chỉ giữ thông báo của Messenger, Facebook và Instagram, bỏ qua m
 
 Xem CPU, RAM, swap và các dịch vụ của một máy khác, ví dụ mini PC hay server, chạy Windows, Linux hoặc macOS. Hai máy nối nhau qua [Tailscale](https://tailscale.com) hoặc cùng mạng nhà.
 
-1. Trên máy cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5) rồi chạy, thay bằng IP Tailscale của chính máy đó:
+1. Trên máy cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5, cần Python; bản 5 cần Python 3.11 trở lên) rồi chạy, thay bằng IP Tailscale của chính máy đó:
 
    ```
-   pip install "glances[all]"
+   pip install "glances[web]"
    glances -w -B 100.x.y.z
    ```
 
