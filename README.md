@@ -121,4 +121,4 @@ node web/deck.test.mjs
 
 ## Giấy phép
 
-[MIT](LICENSE).
+[MIT](LICENSE). Thông báo bản quyền của các thư viện đi kèm nằm trong `THIRD-PARTY.txt` của file zip, do `package.ps1` tự gom.
