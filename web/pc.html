@@ -12,6 +12,7 @@
     <h1>Deck</h1>
     <button class="btn" id="undo" disabled>Hoàn tác</button>
     <button class="btn" id="reset">Về bố cục mẫu</button>
+    <button class="btn" id="lang">English</button>
     <button class="btn" id="ping">Gửi thử thông báo</button>
     <a class="btn" href="index.html" target="_blank">Mở deck</a>
   </header>
@@ -103,55 +104,56 @@
 
 <script type="module">
 import { connect, arrange, flip, SHAPES, renderGrid, paint, live, mail, links, machines, machineOf, icon, esc, PICKABLE, COLORS } from './deck.js';
+import { tr, said } from './lang.js';
 const $ = id => document.getElementById(id);
 const grid = $('grid'), panel = $('panel');
 let pages, page = 'home', sel = null, phone = false, undo = [], drag = null;
 const shape = () => phone ? 'p' : 'l';
 
 const LIB = [
-  ['key', 'Phím tắt, macro', 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', 'Tắt/bật mic', 'mic', 2, 2],
-  ['vol', 'Âm lượng', 'volume', 1, 2], ['media', 'Điều khiển nhạc, video', 'play', 2, 1],
-  ['mini', 'Theo dõi máy', 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
-  ['link', 'Theo dõi link, gửi lệnh', 'browser', 1, 1],
+  ['key', tr('Phím tắt, macro'), 'key', 1, 1], ['folder', 'Folder', 'folder', 1, 1], ['mic', tr('Tắt/bật mic'), 'mic', 2, 2],
+  ['vol', tr('Âm lượng'), 'volume', 1, 2], ['media', tr('Điều khiển nhạc, video'), 'play', 2, 1],
+  ['mini', tr('Theo dõi máy'), 'server', 2, 2], ['mail', 'Gmail', 'mail', 2, 2],
+  ['link', tr('Theo dõi link, gửi lệnh'), 'browser', 1, 1],
 ];
 // Windows keeps these for itself, so they cannot be recorded by pressing them.
 const RESERVED = ['Alt + Tab', 'Win + Tab', 'Win + D', 'Win + L', 'Win + Shift + S', 'Alt + F4'];
-const STEP_NAME = { key: 'Nhấn phím', text: 'Gõ chữ', wait: 'Chờ (giây)', app: 'Mở ứng dụng' };
+const STEP_NAME = { key: tr('Nhấn phím'), text: tr('Gõ chữ'), wait: tr('Chờ (giây)'), app: tr('Mở ứng dụng') };
 let apps; // the Start menu, read once when a macro is first edited
 async function loadApps() {
   if (apps) return;
   apps = [];
   apps = await fetch('/apps').then(r => r.ok ? r.json() : []).catch(() => []);
-  if (!apps.length) { apps = undefined; toast('Không đọc được danh sách ứng dụng'); } else if (current()?.steps) drawPanel();
+  if (!apps.length) { apps = undefined; toast(tr('Không đọc được danh sách ứng dụng')); } else if (current()?.steps) drawPanel();
 }
 function stepRow(s, i) {
-  const name = `aria-label="Bước ${i + 1}: ${STEP_NAME[s.do]}"`;
-  const field = { key: `<input readonly data-step="${i}" ${name} value="${esc(s.v)}">`, text: `<input data-step="${i}" ${name} maxlength="500" placeholder="Chữ cần gõ" value="${esc(s.v)}">`,
+  const name = `aria-label="${tr`Bước ${i + 1}: ${STEP_NAME[s.do]}`}"`;
+  const field = { key: `<input readonly data-step="${i}" ${name} value="${esc(s.v)}">`, text: `<input data-step="${i}" ${name} maxlength="500" placeholder="${tr('Chữ cần gõ')}" value="${esc(s.v)}">`,
     wait: `<input data-step="${i}" ${name} type="number" min="0" max="60" step="0.1" value="${esc(s.v)}">`, app: `<b>${esc(s.name)}</b>` }[s.do];
-  return `<li><small>${STEP_NAME[s.do]}</small>${field}<button class="btn" data-up="${i}" aria-label="Đưa bước ${i + 1} lên" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-drop="${i}" aria-label="Xóa bước ${i + 1}">×</button></li>`;
+  return `<li><small>${STEP_NAME[s.do]}</small>${field}<button class="btn" data-up="${i}" aria-label="${tr`Đưa bước ${i + 1} lên`}" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-drop="${i}" aria-label="${tr`Xóa bước ${i + 1}`}">×</button></li>`;
 }
 function keyPanel(it) {
   const chips = keys => `<div class="keys">${keys.map(k => `<button class="btn" data-key="${k}">${k}</button>`).join('')}</div>`;
-  const mode = `<div class="field"><div class="seg"><button data-mode="one" aria-pressed="${!it.steps}">Một phím tắt</button><button data-mode="many" aria-pressed="${!!it.steps}">Macro nhiều bước</button></div></div>`;
-  if (!it.steps) return `${mode}<label class="field"><span>Phím tắt (bấm vào rồi nhấn tổ hợp phím)</span><input id="fKey" readonly value="${esc(it.hotkey || '')}" placeholder="Chưa gán"></label>
-      <div class="field"><span>Phím của Windows (chọn sẵn)</span>${chips(RESERVED)}</div>`;
+  const mode = `<div class="field"><div class="seg"><button data-mode="one" aria-pressed="${!it.steps}">${tr('Một phím tắt')}</button><button data-mode="many" aria-pressed="${!!it.steps}">${tr('Macro nhiều bước')}</button></div></div>`;
+  if (!it.steps) return `${mode}<label class="field"><span>${tr('Phím tắt (bấm vào rồi nhấn tổ hợp phím)')}</span><input id="fKey" readonly value="${esc(it.hotkey || '')}" placeholder="${tr('Chưa gán')}"></label>
+      <div class="field"><span>${tr('Phím của Windows (chọn sẵn)')}</span>${chips(RESERVED)}</div>`;
   loadApps();
   return `${mode}<ol class="steps">${it.steps.map(stepRow).join('')}</ol>
-      <div class="field"><span>Thêm bước</span><div class="keys"><button class="btn" data-new="key">Nhấn phím</button><button class="btn" data-new="text">Gõ chữ</button><button class="btn" data-new="wait">Chờ</button></div></div>
-      <div class="field"><select id="fApp" aria-label="Thêm bước mở ứng dụng"><option value="">${apps?.length ? 'Mở ứng dụng...' : 'Đang đọc danh sách ứng dụng'}</option>${(apps || []).map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></div>
-      <div class="field"><span>Thêm phím của Windows</span>${chips(['Win', 'Enter', ...RESERVED])}</div>
-      <p class="note">Ứng dụng đang mở sẵn thì Deck bỏ qua bước mở, không kéo nó lên trước. Bấm nút lần nữa khi macro đang chạy để dừng.</p>
-      <div class="field"><button class="btn wide" data-try>Chạy thử</button></div>`;
+      <div class="field"><span>${tr('Thêm bước')}</span><div class="keys"><button class="btn" data-new="key">${tr('Nhấn phím')}</button><button class="btn" data-new="text">${tr('Gõ chữ')}</button><button class="btn" data-new="wait">${tr('Chờ')}</button></div></div>
+      <div class="field"><select id="fApp" aria-label="${tr('Thêm bước mở ứng dụng')}"><option value="">${apps?.length ? tr('Mở ứng dụng...') : tr('Đang đọc danh sách ứng dụng')}</option>${(apps || []).map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></div>
+      <div class="field"><span>${tr('Thêm phím của Windows')}</span>${chips(['Win', 'Enter', ...RESERVED])}</div>
+      <p class="note">${tr('Ứng dụng đang mở sẵn thì Deck bỏ qua bước mở, không kéo nó lên trước. Bấm nút lần nữa khi macro đang chạy để dừng.')}</p>
+      <div class="field"><button class="btn wide" data-try>${tr('Chạy thử')}</button></div>`;
 }
 function machinePanel(it) {
   const now = machineOf(it.machine)?.id;
-  return `<label class="field"><span>Máy</span><select id="fMachine">${now ? '' : '<option value="">Chọn máy...</option>'}${(machines.list ?? []).map(m => `<option value="${esc(m.id)}" ${m.id === now ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`;
+  return `<label class="field"><span>${tr('Máy')}</span><select id="fMachine">${now ? '' : `<option value="">${tr('Chọn máy...')}</option>`}${(machines.list ?? []).map(m => `<option value="${esc(m.id)}" ${m.id === now ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>`;
 }
 function folderPanel(it) {
-  return `<div class="field"><span>Tự mở trang này khi bạn dùng</span>
-      <div class="keys">${(pages[it.page].apps || []).map(a => `<button class="btn" data-app="${esc(a)}" aria-label="Bỏ ${esc(a)}">${esc(a)} ×</button>`).join('')}</div>
-      <select id="fWin" aria-label="Chọn ứng dụng đang mở"><option value="">Chọn ứng dụng đang mở...</option></select></div>
-    <div class="field"><button class="btn" data-open>Mở folder này</button></div>`;
+  return `<div class="field"><span>${tr('Tự mở trang này khi bạn dùng')}</span>
+      <div class="keys">${(pages[it.page].apps || []).map(a => `<button class="btn" data-app="${esc(a)}" aria-label="${tr`Bỏ ${esc(a)}`}">${esc(a)} ×</button>`).join('')}</div>
+      <select id="fWin" aria-label="${tr('Chọn ứng dụng đang mở')}"><option value="">${tr('Chọn ứng dụng đang mở...')}</option></select></div>
+    <div class="field"><button class="btn" data-open>${tr('Mở folder này')}</button></div>`;
 }
 async function loadWindows() {
   if (!$('fWin')) return;
@@ -163,12 +165,12 @@ async function loadWindows() {
 addEventListener('focus', loadWindows); // back from opening the game
 // The link that is watched goes through "Kiểm tra" like the others. The one that sends cannot be tried without setting it off.
 function linkPanel(it) {
-  return `<div class="field"><span>Link theo dõi</span><div class="devs" id="lNow">${it.link ? row(it.link, links[it.id]?.text ?? 'Đang kiểm tra', links[it.id]?.ok !== false, '', 'Bỏ') : ''}</div></div>
-    <form id="lForm" ${it.link ? 'hidden' : ''}><input class="line" aria-label="Link theo dõi" required autocomplete="off" spellcheck="false" placeholder="http://100.x.y.z:3000">
-      <button class="btn wide">Kiểm tra</button><p class="note" role="status"></p><button class="btn wide go" type="button" hidden>Theo dõi link này</button></form>
-    <form id="lSend"><label class="field"><span>Khi chạm 2 lần, gửi lệnh tới link (không bắt buộc)</span><input autocomplete="off" spellcheck="false" placeholder="https://.../restart" value="${esc(it.send?.link ?? '')}"></label>
+  return `<div class="field"><span>${tr('Link theo dõi')}</span><div class="devs" id="lNow">${it.link ? row(it.link, said(links[it.id]?.text) ?? tr('Đang kiểm tra'), links[it.id]?.ok !== false, '', tr('Bỏ')) : ''}</div></div>
+    <form id="lForm" ${it.link ? 'hidden' : ''}><input class="line" aria-label="${tr('Link theo dõi')}" required autocomplete="off" spellcheck="false" placeholder="http://100.x.y.z:3000">
+      <button class="btn wide">${tr('Kiểm tra')}</button><p class="note" role="status"></p><button class="btn wide go" type="button" hidden>${tr('Theo dõi link này')}</button></form>
+    <form id="lSend"><label class="field"><span>${tr('Khi chạm 2 lần, gửi lệnh tới link (không bắt buộc)')}</span><input autocomplete="off" spellcheck="false" placeholder="https://.../restart" value="${esc(it.send?.link ?? '')}"></label>
       <div class="field"><div class="seg">${['POST', 'GET'].map(m => `<button type="button" data-method="${m}" aria-pressed="${m === (it.send?.method ?? 'POST')}">${m}</button>`).join('')}</div></div>
-      <button class="btn wide">Lưu lệnh</button>${it.send ? '<button class="btn wide" type="button" data-try>Gửi thử ngay</button>' : ''}</form>`;
+      <button class="btn wide">${tr('Lưu lệnh')}</button>${it.send ? `<button class="btn wide" type="button" data-try>${tr('Gửi thử ngay')}</button>` : ''}</form>`;
 }
 function bindLink(it) {
   const save = fn => { change(fn); return true; };
@@ -198,13 +200,13 @@ function load(fresh) { pages = fresh; Object.values(pages).forEach(p => settle(p
 function change(fn, redrawPanel = true, hold) {
   const before = JSON.stringify(pages);
   fn();
-  if (!settle(pages[page], hold)) { pages = JSON.parse(before); toast('Trang này không đủ chỗ. Xóa bớt nút hoặc dùng folder.'); draw(); return; }
+  if (!settle(pages[page], hold)) { pages = JSON.parse(before); toast(tr('Trang này không đủ chỗ. Xóa bớt nút hoặc dùng folder.')); draw(); return; }
   undo.push(before);
   commit(redrawPanel);
 }
 function commit(redrawPanel = true) {
   if (!pages[page]) page = 'home';
-  if (!send({ t: 'layout', pages })) toast('Mất kết nối với Deck, thay đổi chưa được lưu.');
+  if (!send({ t: 'layout', pages })) toast(tr('Mất kết nối với Deck, thay đổi chưa được lưu.'));
   draw(redrawPanel);
 }
 function draw(redrawPanel = true) {
@@ -214,23 +216,23 @@ function draw(redrawPanel = true) {
   $('device').classList.toggle('phone', phone);
   $('undo').disabled = !undo.length;
   $('tabs').innerHTML = Object.entries(pages).map(([id, p]) => `<button data-page="${esc(id)}" aria-pressed="${id === page}">${esc(p.name)}</button>`).join('');
-  $('dev').innerHTML = `<button aria-pressed="${!phone}">Màn ngang</button><button data-phone aria-pressed="${phone}">Màn dọc</button>`;
+  $('dev').innerHTML = `<button aria-pressed="${!phone}">${tr('Màn ngang')}</button><button data-phone aria-pressed="${phone}">${tr('Màn dọc')}</button>`;
   if (redrawPanel) drawPanel();
 }
 function drawPanel() {
   const it = current();
-  if (!it) { panel.innerHTML = '<h2>Chỉnh nút</h2><p class="note">Bấm vào một nút để sửa. Kéo nút tới ô bất kỳ, ô trống được giữ nguyên. Màn ngang và màn dọc xếp riêng.</p>'; return; }
+  if (!it) { panel.innerHTML = `<h2>${tr('Chỉnh nút')}</h2><p class="note">${tr('Bấm vào một nút để sửa. Kéo nút tới ô bất kỳ, ô trống được giữ nguyên. Màn ngang và màn dọc xếp riêng.')}</p>`; return; }
   const sizes = { key: ['1x1', '2x1', '2x2'], folder: ['1x1', '2x1', '2x2'], mic: ['1x1', '2x1', '2x2'], link: ['1x1', '2x1', '2x2'] }[it.type];
-  panel.innerHTML = `<h2>Chỉnh nút</h2>
-    ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>Tên</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
+  panel.innerHTML = `<h2>${tr('Chỉnh nút')}</h2>
+    ${it.type === 'mic' || it.type === 'media' || it.type === 'vol' ? '' : `<label class="field"><span>${tr('Tên')}</span><input id="fName" maxlength="28" value="${esc(it.label)}"></label>`}
     ${it.type === 'link' ? linkPanel(it) : ''}
     ${it.type === 'key' || it.type === 'link' ? `${it.type === 'key' ? keyPanel(it) : ''}
-      <div class="field"><span>Biểu tượng</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
-      <div class="field"><span>Màu</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
-    ${sizes ? `<div class="field"><span>Kích thước</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
+      <div class="field"><span>${tr('Biểu tượng')}</span><div class="icons">${Object.entries(PICKABLE).map(([n, vi]) => `<button data-icon="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === it.icon}">${icon(n)}</button>`).join('')}</div></div>
+      <div class="field"><span>${tr('Màu')}</span><div class="dots">${Object.entries(COLORS).map(([n, [vi, c]]) => `<button data-color="${n}" title="${vi}" aria-label="${vi}" aria-pressed="${n === (it.color || 'white')}" style="--c:${c}"></button>`).join('')}</div></div>` : ''}
+    ${sizes ? `<div class="field"><span>${tr('Kích thước')}</span><div class="seg">${sizes.map(s => `<button data-size="${s}" aria-pressed="${s === `${it.w}x${it.h}`}">${s.replace('x', ' × ')}</button>`).join('')}</div></div>` : ''}
     ${it.type === 'folder' ? folderPanel(it) : ''}
     ${it.type === 'mini' ? machinePanel(it) : ''}
-    <button class="btn danger" data-del>Xóa nút</button>`;
+    <button class="btn danger" data-del>${tr('Xóa nút')}</button>`;
   if (it.type === 'link') bindLink(it);
   if (it.type === 'folder') loadWindows();
 }
@@ -241,8 +243,8 @@ $('lib').onclick = e => {
   if (!def) return;
   const [type, label, ic, w, h] = def, id = 'x' + Date.now().toString(36);
   change(() => {
-    const it = { id, type, label: type === 'key' ? 'Nút mới' : label, icon: ic, w, h };
-    if (type === 'mini') { it.machine = 'pc'; it.label = 'PC này'; }
+    const it = { id, type, label: type === 'key' ? tr('Nút mới') : label, icon: ic, w, h };
+    if (type === 'mini') { it.machine = 'pc'; it.label = tr('PC này'); }
     if (type === 'folder') { it.page = id; pages[id] = { name: label, items: [] }; }
     pages[page].items.push(it); sel = id;
   });
@@ -252,7 +254,7 @@ function dropPage(id) {
   delete pages[id];
 }
 function addStep(it, step) {
-  if (it.steps.length >= 20) return toast('Macro chỉ được tối đa 20 bước');
+  if (it.steps.length >= 20) return toast(tr('Macro chỉ được tối đa 20 bước'));
   change(() => { it.steps.push(step); });
 }
 panel.onclick = e => {
@@ -357,15 +359,17 @@ $('reset').onclick = async () => {
   const fresh = await (await fetch('/default.json')).json();
   undo.push(JSON.stringify(pages)); load(fresh); sel = null; commit();
 };
-$('ping').onclick = () => toast(send({ t: 'notify' }) ? 'Đã gửi tới các deck đang mở' : 'Mất kết nối với Deck');
+// The PC answers with the new language, and every open page loads itself again.
+$('lang').onclick = () => { if (!send({ t: 'lang', v: document.documentElement.lang === 'en' ? 'vi' : 'en' })) toast(tr('Mất kết nối với Deck')); };
+$('ping').onclick = () => toast(send({ t: 'notify' }) ? tr('Đã gửi tới các deck đang mở') : tr('Mất kết nối với Deck'));
 
 $('devs').onclick = e => { const b = e.target.closest('button'); if (b) send({ t: 'revoke', id: b.dataset.id }); };
 // The password goes to the Deck service on this PC only, which checks it with Gmail and keeps it in Windows.
 let gmail, box; // box: the computer whose page is open
 function drawGmail() {
   $('mails').innerHTML = gmail.accounts.map(({ user, state, why, unread }) => {
-    const note = { wait: 'Đang đăng nhập', on: why || `Đang nhận thư, ${unread} chưa đọc`, offline: `Mất kết nối, đang thử lại. ${why}`, refused: `Gmail từ chối: ${why}` }[state];
-    return row(user, note, state === 'on' && !why || state === 'wait', user, 'Ngắt');
+    const note = { wait: tr('Đang đăng nhập'), on: said(why) || tr`Đang nhận thư, ${unread} chưa đọc`, offline: tr`Mất kết nối, đang thử lại. ${said(why)}`, refused: tr`Gmail từ chối: ${why}` }[state];
+    return row(user, note, state === 'on' && !why || state === 'wait', user, tr('Ngắt'));
   }).join('');
 }
 const row = (name, note, ok, key, act) => `<div><span><b>${esc(name)}</b><small class="${ok ? '' : 'warn'}">${esc(note)}</small></span><button class="btn" data-key="${esc(key)}" aria-label="${act} ${esc(name)}">${act}</button></div>`;
@@ -374,22 +378,22 @@ onRow('mails', user => send({ t: 'gmail_off', user }));
 const say = (form, text, ok) => { const n = form.querySelector('[role=status]'); n.textContent = text; n.classList.toggle('warn', ok === false); n.classList.toggle('good', ok === true); };
 $('gmail').onsubmit = e => {
   e.preventDefault();
-  if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) { $('gPass').value = ''; say($('gmail'), 'Đang đăng nhập'); }
+  if (send({ t: 'gmail', user: $('gUser').value, pass: $('gPass').value })) { $('gPass').value = ''; say($('gmail'), tr('Đang đăng nhập')); }
 };
 // A link is tried first; the button that adds it only appears once it answered, and goes away when the link is edited.
 function checker(form, kind, add) {
   const link = form.querySelector('input'), go = form.querySelector('.go');
   const clear = form.onreset = () => { say(form, ''); go.hidden = true; };
-  form.onsubmit = e => { e.preventDefault(); go.hidden = true; if (send({ t: 'check', kind, link: link.value, id: box })) say(form, 'Đang kiểm tra'); };
+  form.onsubmit = e => { e.preventDefault(); go.hidden = true; if (send({ t: 'check', kind, link: link.value, id: box })) say(form, tr('Đang kiểm tra')); };
   link.oninput = clear;
   go.onclick = () => { if (add(link.value)) form.reset(); };
-  return m => { if (m.for === link.value) { say(form, m.text, m.ok); go.hidden = !m.ok; if (m.ok) go.focus(); } };
+  return m => { if (m.for === link.value) { say(form, said(m.text), m.ok); go.hidden = !m.ok; if (m.ok) go.focus(); } };
 }
 const checked = {
   machine: checker($('mForm'), 'machine', link => send({ t: 'machine', link, name: $('mName').value })),
   service: checker($('sForm'), 'service', link => send({ t: 'service', id: box, link, name: $('sName').value })),
   layout: m => showFile(m),
-  gmail(m) { say($('gmail'), m.text, m.ok); if (m.ok) $('gUser').value = ''; },
+  gmail(m) { say($('gmail'), said(m.text), m.ok); if (m.ok) $('gUser').value = ''; },
 };
 let targets = [];
 // Numbers change every few seconds, so buttons stay in place and only their notes are rewritten: a click is never lost.
@@ -403,23 +407,23 @@ function fill(nav, rows) {
   }
   rows.forEach(([, , , note, warn], i) => { const s = nav.children[i].querySelector('small'); s.textContent = note; s.classList.toggle('warn', warn); });
 }
-const loadNote = m => m.state === 'on' ? `CPU ${m.cpu}%, RAM ${m.ram}%, Swap ${m.swap}%` : m.state === 'wait' ? 'Đang kết nối' : 'Mất kết nối';
+const loadNote = m => m.state === 'on' ? `CPU ${m.cpu}%, RAM ${m.ram}%, Swap ${m.swap}%` : m.state === 'wait' ? tr('Đang kết nối') : tr('Mất kết nối');
 function drawMachines() {
   const list = machines.list ?? [];
   fill($('mList'), list.map(m => {
     const down = m.services.filter(s => !s.ok).length;
-    return [m.id, m.id === 'pc' ? 'desktop' : 'server', m.name, down ? `${down} dịch vụ không trả lời` : loadNote(m), m.state === 'offline' || down > 0];
+    return [m.id, m.id === 'pc' ? 'desktop' : 'server', m.name, down ? tr`${down} dịch vụ không trả lời` : loadNote(m), m.state === 'offline' || down > 0];
   }));
   const m = list.find(m => m.id === box), t = targets.find(t => t.id === box);
   if (sub === 'box' && !m) return openSub('machines');
   if (!m || !t) return;
   $('bName').textContent = m.name;
-  $('bNote').textContent = `${box === 'pc' ? '' : `${t.link}. `}${t.why || loadNote(m)}`;
+  $('bNote').textContent = `${box === 'pc' ? '' : `${t.link}. `}${said(t.why) || loadNote(m)}`;
   $('bNote').classList.toggle('warn', !!t.why);
   $('bOff').hidden = box === 'pc';
   const rows = t.services.map((s, i) => {
     const up = m.services[i]?.ok;
-    return row(s.name, up == null ? 'Đang kiểm tra' : up ? 'Đang chạy' : 'Không trả lời', up !== false, s.link, 'Bỏ');
+    return row(s.name, up == null ? tr('Đang kiểm tra') : up ? tr('Đang chạy') : tr('Không trả lời'), up !== false, s.link, tr('Bỏ'));
   }).join('');
   if ($('sNow').last !== rows) $('sNow').innerHTML = $('sNow').last = rows;
 }
@@ -437,25 +441,25 @@ $('iFile').onchange = async e => {
   $('iMore').hidden = true; file = null;
   try { if (f.size < 1e6) file = JSON.parse(await f.text()); } catch { /* reported below */ }
   e.target.value = ''; // so the same file can be picked again
-  if (!file) return note('File này không phải bố cục Deck, hoặc đã hỏng', false);
-  note(send({ t: 'check', kind: 'layout', file }) ? 'Đang kiểm tra' : 'Mất kết nối với Deck');
+  if (!file) return note(tr('File này không phải bố cục Deck, hoặc đã hỏng'), false);
+  note(send({ t: 'check', kind: 'layout', file }) ? tr('Đang kiểm tra') : tr('Mất kết nối với Deck'));
 };
 function showFile(m) {
-  if (!m.ok) return note(m.text, false);
+  if (!m.ok) return note(said(m.text), false);
   const all = Object.values(file.pages), items = all.flatMap(p => p.items), macros = items.filter(i => i.steps), linked = items.filter(i => i.link || i.send);
-  const step = s => ({ key: s.v, text: `gõ "${s.v}"`, wait: `chờ ${s.v} giây`, app: `mở ${s.name} (${s.v})` })[s.do];
-  note(`${all.length} trang, ${items.length} nút. ${macros.length || linked.length ? 'Xem kỹ các nút dưới đây, chỉ nhập khi bạn tin người gửi:' : 'Không có macro hay link.'}`);
+  const step = s => ({ key: s.v, text: tr`gõ "${s.v}"`, wait: tr`chờ ${s.v} giây`, app: tr`mở ${s.name} (${s.v})` })[s.do];
+  note(`${tr`${all.length} trang, ${items.length} nút.`} ${macros.length || linked.length ? tr('Xem kỹ các nút dưới đây, chỉ nhập khi bạn tin người gửi:') : tr('Không có macro hay link.')}`);
   $('iActs').innerHTML = [...macros.map(i => [i.label, i.steps.map(step).join(' → ')]),
-    ...linked.map(i => [i.label, [i.link && `theo dõi ${i.link}`, i.send && `gửi ${i.send.method} tới ${i.send.link}`].filter(Boolean).join(', ')])]
+    ...linked.map(i => [i.label, [i.link && tr`theo dõi ${i.link}`, i.send && tr`gửi ${i.send.method} tới ${i.send.link}`].filter(Boolean).join(', ')])]
     .map(([name, does]) => `<li><b>${esc(name)}</b> ${esc(does)}</li>`).join('');
   $('iKeep').hidden = !linked.length; $('iLinks').checked = false;
   $('iMore').hidden = false;
 }
 $('iGo').onclick = () => {
   const before = JSON.stringify(pages);
-  if (!send({ t: 'import', file, links: $('iLinks').checked })) return note('Mất kết nối với Deck', false);
+  if (!send({ t: 'import', file, links: $('iLinks').checked })) return note(tr('Mất kết nối với Deck'), false);
   undo.push(before); page = 'home'; sel = null;
-  $('iMore').hidden = true; note('Đã thay bố cục. Bấm Hoàn tác để lấy lại bố cục cũ.');
+  $('iMore').hidden = true; note(tr('Đã thay bố cục. Bấm Hoàn tác để lấy lại bố cục cũ.'));
 };
 
 // The sidebar: a menu, and one page per connection.
@@ -464,10 +468,10 @@ function drawMenu() {
   const others = (machines.list?.length ?? 1) - 1, lost = (machines.list ?? []).filter(m => m.state === 'offline').length;
   const bad = mail.bad > 0, n = gmail?.accounts.length ?? 0;
   const rows = [
-    ['devices', 'devices', 'Thiết bị', paired ? `${online}/${paired} đang kết nối` : 'Chưa ghép máy nào', false],
-    ['gmail', 'mail', 'Gmail', n ? bad ? `${mail.bad} tài khoản lỗi` : `${n} tài khoản` : 'Chưa nối', bad],
-    ['layout', 'copy', 'Bố cục', 'Sao lưu, chia sẻ, nhập', false],
-    ['machines', 'server', 'Theo dõi máy', lost ? `${lost} máy mất kết nối` : others ? `PC này và ${others} máy khác` : 'PC này', lost > 0],
+    ['devices', 'devices', tr('Thiết bị'), paired ? tr`${online}/${paired} đang kết nối` : tr('Chưa ghép máy nào'), false],
+    ['gmail', 'mail', 'Gmail', n ? bad ? tr`${mail.bad} tài khoản lỗi` : tr`${n} tài khoản` : tr('Chưa nối'), bad],
+    ['layout', 'copy', tr('Bố cục'), tr('Sao lưu, chia sẻ, nhập'), false],
+    ['machines', 'server', tr('Theo dõi máy'), lost ? tr`${lost} máy mất kết nối` : others ? tr`PC này và ${others} máy khác` : tr('PC này'), lost > 0],
   ];
   fill($('menu'), rows);
 }
@@ -508,27 +512,27 @@ $('split').onkeydown = e => { const d = { ArrowLeft: -20, ArrowRight: 20 }[e.key
 $('auto').onchange = e => { if (!send({ t: 'autostart', on: e.target.checked })) e.target.checked = !e.target.checked; };
 $('pair').onclick = async () => {
   const r = await fetch('/pair-code', { method: 'POST' }).catch(() => null);
-  if (!r?.ok) return toast(r ? await r.text() : 'Mất kết nối với Deck');
+  if (!r?.ok) return toast(r ? said(await r.text()) : tr('Mất kết nối với Deck'));
   const { url, svg } = await r.json();
-  $('qr').innerHTML = `<header><h2 id="qrTitle">Ghép thiết bị</h2><button class="btn">Đóng</button></header>
-    <p>Mở camera trên iPad, iPhone hoặc Android rồi quét mã này. Máy đó phải cùng mạng nhà với PC.</p>
-    <img class="code" alt="Mã QR để ghép thiết bị" src="data:image/svg+xml,${encodeURIComponent(svg)}">
-    <p class="note">Mã dùng một lần, hết hạn sau 5 phút.<br>${esc(url)}</p>`;
+  $('qr').innerHTML = `<header><h2 id="qrTitle">${tr('Ghép thiết bị')}</h2><button class="btn">${tr('Đóng')}</button></header>
+    <p>${tr('Mở camera trên iPad, iPhone hoặc Android rồi quét mã này. Máy đó phải cùng mạng nhà với PC.')}</p>
+    <img class="code" alt="${tr('Mã QR để ghép thiết bị')}" src="data:image/svg+xml,${encodeURIComponent(svg)}">
+    <p class="note">${tr('Mã dùng một lần, hết hạn sau 5 phút.')}<br>${esc(url)}</p>`;
   $('qr').showModal();
 };
 $('qr').onclick = e => { if (e.target.closest('button')) $('qr').close(); };
 
 let known;
 const send = connect({
-  status: ok => { document.querySelector('.pc').classList.toggle('off', !ok); if (!ok) toast('Mất kết nối với Deck, đang nối lại'); },
+  status: ok => { document.querySelector('.pc').classList.toggle('off', !ok); if (!ok) toast(tr('Mất kết nối với Deck, đang nối lại')); },
   layout(m) { if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { load(m.pages); draw(); } },
   live(m) { Object.assign(live, m); paint(grid); },
   devices({ list }) {
-    if (known !== undefined && list.length > known) { $('qr').close(); toast('Đã ghép thiết bị mới'); }
+    if (known !== undefined && list.length > known) { $('qr').close(); toast(tr('Đã ghép thiết bị mới')); }
     known = paired = list.length;
     online = list.filter(d => d.online).length;
     drawMenu();
-    $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? 'Đang kết nối' : 'Ngoại tuyến'}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="Gỡ ${esc(d.name)}">Gỡ</button></div>`).join('') || '<p class="note">Chưa ghép máy nào.</p>';
+    $('devs').innerHTML = list.map(d => `<div><span><b>${esc(d.name)}</b><small>${d.online ? tr('Đang kết nối') : tr('Ngoại tuyến')}</small></span><button class="btn" data-id="${esc(d.id)}" aria-label="${tr`Gỡ ${esc(d.name)}`}">${tr('Gỡ')}</button></div>`).join('') || `<p class="note">${tr('Chưa ghép máy nào')}</p>`;
   },
   mail(m) { Object.assign(mail, m); paint(grid); drawMenu(); },
   machines(m) {
@@ -543,11 +547,11 @@ const send = connect({
     for (const id in links) delete links[id];
     Object.assign(links, m.list); paint(grid);
     const it = current(), note = $('lNow')?.querySelector('small');
-    if (note && links[it?.id]) { note.textContent = links[it.id].text; note.classList.toggle('warn', !links[it.id].ok); }
+    if (note && links[it?.id]) { note.textContent = said(links[it.id].text); note.classList.toggle('warn', !links[it.id].ok); }
   },
-  sent: m => toast(m.text),
+  sent: m => toast(said(m.text)),
   autostart: m => { $('auto').checked = m.on; },
-  err: m => toast(m.msg),
+  err: m => toast(said(m.msg)),
 });
 </script>
 </body>

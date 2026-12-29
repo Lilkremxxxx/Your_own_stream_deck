@@ -14,7 +14,7 @@
 </div>
 
 > [!NOTE]
-> Deck's own interface is in Vietnamese for now. This page gives each button's name as it appears in the app, with the English meaning next to it. You can name your own buttons and pages in any language.
+> Deck speaks English and Vietnamese. The button at the top of the Deck window switches the PC and every paired device at once.
 
 ## What it does
 
@@ -49,9 +49,9 @@ Drag a button to any cell and change its name, color, icon and size. Your device
 ## Getting started
 
 1. The Deck window opens so you can edit your buttons. Closing it sends Deck to the system tray, where it keeps running. To quit, right-click the tray icon.
-2. Click **Ghép thiết bị** (Pair a device) and scan the QR code with the camera of your iPad, iPhone or Android device. It must be on the same Wi-Fi as the PC.
+2. Click **Pair a device** and scan the QR code with the camera of your iPad, iPhone or Android device. It must be on the same Wi-Fi as the PC.
 3. On an iPad or iPhone, choose Share → Add to Home Screen to open Deck full screen. It rotates to landscape if rotation lock is off.
-4. To start Deck when you sign in, turn on **Tự chạy cùng Windows** (Start with Windows) in the Deck window.
+4. To start Deck when you sign in, turn on **Start with Windows** in the Deck window.
 
 ## Guides
 
@@ -72,7 +72,7 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 <br>
 
 1. Turn on 2-Step Verification for your Google account, then create an **app password** at https://myaccount.google.com/apppasswords.
-2. In the Deck window, open **Gmail**, enter your address and that app password, then click **Kiểm tra và thêm** (Check and add). Add as many accounts as you like; their mail shares one tile.
+2. In the Deck window, open **Gmail**, enter your address and that app password, then click **Check and add**. Add as many accounts as you like; their mail shares one tile.
 
 Deck only reads: it does not mark mail as read or download message bodies. It shows unread mail in your inbox, except the Promotions and Social tabs. Your password is kept in Windows Credential Manager and is never sent to your devices. The sender, address and subject of each mail are sent to paired devices.
 
@@ -82,7 +82,7 @@ Deck only reads: it does not mark mail as read or download message bodies. It sh
 <summary><b>Watch a mini PC or server</b></summary>
 <br>
 
-See the CPU, RAM, swap and services of several computers at once. **PC này** (This PC) is built in and needs no setup. Other computers can run Windows, Linux or macOS, and connect through [Tailscale](https://tailscale.com) or your home network.
+See the CPU, RAM, swap and services of several computers at once. **This PC** is built in and needs no setup. Other computers can run Windows, Linux or macOS, and connect through [Tailscale](https://tailscale.com) or your home network.
 
 1. On the other computer, install [Glances](https://github.com/nicolargo/glances) (version 4 or 5; it needs Python, and version 5 needs Python 3.11 or later). Then run it with that computer's own Tailscale IP:
 
@@ -91,10 +91,10 @@ See the CPU, RAM, swap and services of several computers at once. **PC này** (T
    glances -w -B 100.x.y.z
    ```
 
-2. In the Deck window, open **Theo dõi máy** (Watch computers), paste the computer's link or IP, name it, click **Kiểm tra** (Check), then **Thêm máy này** (Add this computer). Click a computer to add its services the same way: paste a link, or just enter a port number on that computer.
-3. Each **Theo dõi máy** button shows one computer: click the button and pick one under **Máy** (Computer). Devices receive only the name and the numbers, not the address.
+2. In the Deck window, open **Watch a computer**, paste the computer's link or IP, name it, click **Check**, then **Add this computer**. Click a computer to add its services the same way: paste a link, or just enter a port number on that computer.
+3. Each **Watch a computer** button shows one computer: click the button and pick one under **Computer**. Devices receive only the name and the numbers, not the address.
 
-Glances does not ask for a password, so anyone who can reach that address can see the computer's details. Use `-B` with the Tailscale IP, not `0.0.0.0`. Deck does not support password-protected Glances yet. "Đang chạy" (Running) means the port answers, not that the service is free of errors.
+Glances does not ask for a password, so anyone who can reach that address can see the computer's details. Use `-B` with the Tailscale IP, not `0.0.0.0`. Deck does not support password-protected Glances yet. "Running" means the port answers, not that the service is free of errors.
 
 </details>
 
@@ -102,10 +102,10 @@ Glances does not ask for a password, so anyone who can reach that address can se
 <summary><b>Alerts and link buttons</b></summary>
 <br>
 
-The **Theo dõi link, gửi lệnh** (Watch a link, send a command) button does two things. Use one or both:
+The **Watch or call a link** button does two things. Use one or both:
 
-- **Link theo dõi** (Link to watch): Deck opens the link every 15 seconds. The button turns red when the link does not answer, or returns 404, 410 or a 5xx error.
-- **Khi chạm 2 lần, gửi lệnh tới link** (On a double tap, send a command to a link): sends a POST or GET request, for example to a webhook that restarts a service. Deck does not follow redirects.
+- **Link to watch**: Deck opens the link every 15 seconds. The button turns red when the link does not answer, or returns 404, 410 or a 5xx error.
+- **On a double tap, send a command to a link**: sends a POST or GET request, for example to a webhook that restarts a service. Deck does not follow redirects.
 
 When a link, a service or a whole computer fails to answer twice in a row, every device with Deck open shows a red alert, and another message when it is back. Anything that was already down when Deck started only turns red, without an alert.
 
@@ -117,7 +117,7 @@ Links may contain secrets, so they stay on the PC in `%APPDATA%\Deck\layout.json
 <summary><b>Switch pages with your apps</b></summary>
 <br>
 
-Create a folder, click it, then pick an app under **Tự mở trang này khi bạn dùng** (Open this page when you use). The app must be running. When that app comes to the front, the deck switches to this page. About a second after you leave it, the deck goes back. Pages you open by hand are left alone.
+Create a folder, click it, then pick an app under **Open this page when you use**. The app must be running. When that app comes to the front, the deck switches to this page. About a second after you leave it, the deck goes back. Pages you open by hand are left alone.
 
 The list of apps stays on the PC; devices only learn which page to open. Apps from the Microsoft Store may not appear in the list.
 
@@ -127,10 +127,10 @@ The list of apps stays on the PC; devices only learn which page to open. Apps fr
 <summary><b>Macros, with OBS as an example</b></summary>
 <br>
 
-Select a shortcut button, switch it to **Macro nhiều bước** (Multi-step macro), then add steps: press keys, type text, wait, open an app. For example, to record your screen with OBS:
+Select a shortcut button, switch it to **Multi-step macro**, then add steps: press keys, type text, wait, open an app. For example, to record your screen with OBS:
 
 1. In OBS → Settings → Hotkeys, set the same keys, such as Ctrl + Alt + R, for both **Start Recording** and **Stop Recording**.
-2. In Deck, add **Mở ứng dụng** (Open app) with OBS Studio, then **Nhấn phím** (Press keys) with Ctrl + Alt + R. Deck waits for the OBS window to appear.
+2. In Deck, add **Open an app** with OBS Studio, then **Press keys** with Ctrl + Alt + R. Deck waits for the OBS window to appear.
 
 The first press opens OBS and starts recording. The next one stops it.
 
@@ -140,13 +140,13 @@ The first press opens OBS and starts recording. The next one stops it.
 <summary><b>Back up and share your layout</b></summary>
 <br>
 
-Open **Bố cục** (Layout) in the Deck window:
+Open **Layout** in the Deck window:
 
-- **Sao lưu ra file** (Back up to a file) keeps every button, including links and the text in macros. Links may contain secrets, so do not send this file to anyone. It does not include your Gmail accounts or the computers you watch.
-- **Xuất để chia sẻ** (Export to share) keeps shortcuts, button names and app names. It leaves out links, text typed by macros and watched computers.
-- **Chọn file** (Choose a file) imports a layout. Deck checks the file and lists every macro and link before you confirm. A macro can type commands into your computer, so only import files from people you trust. Links are dropped unless you tick **Giữ link** (Keep links).
+- **Back up to a file** keeps every button, including links and the text in macros. Links may contain secrets, so do not send this file to anyone. It does not include your Gmail accounts or the computers you watch.
+- **Export to share** keeps shortcuts, button names and app names. It leaves out links, text typed by macros and watched computers.
+- **Choose a file** imports a layout. Deck checks the file and lists every macro and link before you confirm. A macro can type commands into your computer, so only import files from people you trust. Links are dropped unless you tick **Keep links**.
 
-**Hoàn tác** (Undo) brings your old layout back. If you have already closed the window, import `%APPDATA%\Deck\layout-old.json`.
+**Undo** brings your old layout back. If you have already closed the window, import `%APPDATA%\Deck\layout-old.json`.
 
 </details>
 
@@ -166,7 +166,7 @@ Open **Bố cục** (Layout) in the Deck window:
 - `src/ui.rs`: the window and tray icon, drawn with the WebView2 built into Windows 11.
 - `src/main.rs`: the server and pairing; saves your layout in `%APPDATA%\Deck`.
 - `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, watched computers and links.
-- `web/`: the deck (`index.html`) and the editor (`pc.html`).
+- `web/`: the deck (`index.html`) and the editor (`pc.html`). `en.json` is the English text; the text in the code is Vietnamese.
 
 Devices only send a button's ID. Shortcuts, macros and links stay on the PC, are never sent to devices, and can only be edited there.
 
@@ -181,7 +181,7 @@ You need [rustup](https://rustup.rs), PowerShell 7 and Node.js (for the tests on
 
 ```powershell
 ./build.ps1 test
-node web/deck.test.mjs
+node web/deck.test.mjs; node tests/lang.mjs
 ./build.ps1 build; node tests/service.mjs
 ```
 

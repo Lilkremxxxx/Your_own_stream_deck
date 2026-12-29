@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { interpolate, cubicBezier, spring } from 'motion';
+import './english.js';
 import { renderGrid, paint, icon, live, mail, machines } from '../../web/deck.js';
+import { tr } from '../../web/lang.js';
 import pages from '../../web/default.json';
 
 const W = 1280, H = 720, LENGTH = 13;
@@ -16,10 +18,8 @@ const pop = (t, at) => t <= at ? 0 : spring({ keyframes: [0, 1], stiffness: 320,
 // ---------- what the PC reports ----------
 const MIC_OFF = 3.1, MIC_ON = 5.2, GAME = 7.7, HOME = 9.5, DOWN = 10.1, UP = 12.35;
 const vol = track([0, 64], [5.7, 64], [6.8, 22], [12.2, 22], [13, 64]);
-// Names a user can type themselves are in English here. Deck's own words stay as the app shows them.
-const NAMES = { mini: 'Mini PC', alttab: 'Switch window', deaf: 'Deafen Discord', fgame: 'Game', fwork: 'Work', shot: 'Screenshot', desk: 'Show desktop', lock: 'Lock PC', rec: 'Record clip', gdeaf: 'Deafen Discord', grec: 'Record clip', galt: 'Switch window' };
-pages.home.name = 'Main'; pages.work.name = 'Work';
-for (const p of Object.values(pages)) for (const it of p.items) it.label = NAMES[it.id] ?? it.label;
+for (const p of Object.values(pages)) { p.name = tr(p.name); for (const it of p.items) it.label = tr(it.label); }
+pages.home.items.find(i => i.id === 'mini').label = 'Mini PC';
 pages.home.items.find(i => i.id === 'mini').machine = 'mini';
 // A fuller game page than the default one, so the change of page is easy to see.
 pages.game.items.push(...['media', 'mini', 'mail', 'desk', 'lock'].map(id => ({ ...pages.home.items.find(i => i.id === id), id: `g-${id}` })));
@@ -41,7 +41,7 @@ function makeScreen(phone) {
   el.className = `device screen${phone ? ' phone' : ''}`;
   el.innerHTML = `<div class="bar"><span class="chip sq go-back">${icon('back')}</span><h1></h1><time>21:02</time><span class="chip sq">${icon('sun')}</span><span class="chip">${phone ? 12 : 9} ms</span></div>
     <div class="pages"><div class="grid home"></div><div class="grid game"></div></div>
-    <div class="banner pane" data-kind="down">${icon('alert')}<div><b>Web · Mini PC</b><span>Không trả lời</span></div></div><i class="finger"></i>`;
+    <div class="banner pane" data-kind="down">${icon('alert')}<div><b>Web · Mini PC</b><span>${tr('Không trả lời')}</span></div></div><i class="finger"></i>`;
   document.body.append(el);
   const [home, game] = el.querySelectorAll('.grid');
   report(0);

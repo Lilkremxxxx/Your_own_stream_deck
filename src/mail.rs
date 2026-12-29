@@ -146,7 +146,7 @@ fn read_mail(uid: u32, head: &[u8], at: i64) -> Mail {
     let addr = sender.as_ref().map_or(raw, |s| s.addr.clone());
     let from = sender.and_then(|s| s.display_name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| addr.clone());
     let subject = one_line(&headers.get_first_value("Subject").unwrap_or_default(), 200);
-    Mail { uid, from: one_line(&from, 80), addr: one_line(&addr, 120), subject: if subject.is_empty() { "(không có tiêu đề)".into() } else { subject }, at }
+    Mail { uid, from: one_line(&from, 80), addr: one_line(&addr, 120), subject, at }
 }
 
 #[cfg(test)]
@@ -158,7 +158,7 @@ mod tests {
         let m = read_mail(7, "From: =?UTF-8?B?VGjhuqd5IEjGsOG7m25n?= <thay@example.edu>\r\nSubject: =?UTF-8?Q?G=C3=B3p_=C3=BD?=\r\n =?UTF-8?Q?_ch=C6=B0=C6=A1ng_3?=\r\n\r\n".as_bytes(), 5);
         assert_eq!((m.from.as_str(), m.addr.as_str(), m.subject.as_str()), ("Thầy Hướng", "thay@example.edu", "Góp ý chương 3"));
         let m = read_mail(8, b"From: bank@example.com\r\n\r\n", 0);
-        assert_eq!((m.from.as_str(), m.subject.as_str()), ("bank@example.com", "(không có tiêu đề)"));
+        assert_eq!((m.from.as_str(), m.subject.as_str()), ("bank@example.com", ""));
         assert_eq!(read_mail(9, format!("Subject: {}\r\n\r\n", "a".repeat(5000)).as_bytes(), 0).subject.len(), 200);
         read_mail(10, b"\xff\xfe garbage", 0);
     }

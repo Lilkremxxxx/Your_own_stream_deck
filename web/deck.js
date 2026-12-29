@@ -1,4 +1,5 @@
 // Shared by the deck (index.html) and the PC editor (pc.html).
+import { tr, said, LOCALE } from './lang.js';
 const ICONS = {
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
   micOff: '<path d="M15 9.3V5a3 3 0 0 0-5.9-.7M9 9v2a3 3 0 0 0 5.1 2.1M5 11a7 7 0 0 0 11.8 5.1M19 11a7 7 0 0 1-.6 2.8M12 18v4M3 3l18 18"/>',
@@ -28,8 +29,8 @@ const ICONS = {
   star: '<path d="m12 3 2.7 5.7 6.3.8-4.6 4.3 1.200 6.200-5.600-3.100L6.400 20l1.200-6.200L3 9.500l6.300-.8z"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
 };
-export const PICKABLE = { key: 'Bàn phím', windows: 'Cửa sổ', headphones: 'Tai nghe', camera: 'Chụp màn hình', desktop: 'Màn hình', lock: 'Khóa', record: 'Quay', game: 'Game', work: 'Công việc', folder: 'Folder', browser: 'Web', code: 'Code', copy: 'Copy', star: 'Ngôi sao', mic: 'Mic', volume: 'Loa' };
-export const COLORS = { white: ['Trắng', '#ffffff'], red: ['Đỏ', '#ff7a72'], orange: ['Cam', '#ffb340'], yellow: ['Vàng', '#ffe066'], green: ['Xanh lá', '#5de07f'], cyan: ['Xanh dương', '#7fdcff'] };
+export const PICKABLE = { key: tr('Bàn phím'), windows: tr('Cửa sổ'), headphones: tr('Tai nghe'), camera: tr('Chụp màn hình'), desktop: tr('Màn hình'), lock: tr('Khóa'), record: tr('Quay'), game: 'Game', work: tr('Công việc'), folder: 'Folder', browser: 'Web', code: 'Code', copy: 'Copy', star: tr('Ngôi sao'), mic: 'Mic', volume: 'Loa' };
+export const COLORS = { white: [tr('Trắng'), '#ffffff'], red: [tr('Đỏ'), '#ff7a72'], orange: [tr('Cam'), '#ffb340'], yellow: [tr('Vàng'), '#ffe066'], green: [tr('Xanh lá'), '#5de07f'], cyan: [tr('Xanh dương'), '#7fdcff'] };
 
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS.key}</svg>`;
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -38,14 +39,14 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)}
 // Unread mail as the PC last reported it. `state`: off, wait, on, offline or refused.
 export const mail = { state: 'wait', unread: 0, bad: 0, list: [] };
 export function mailNote() {
-  return { off: 'Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.', wait: 'Đang nối Gmail', refused: 'Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.',
-    offline: 'Mất kết nối với Gmail, đang thử lại', on: mail.list.length ? '' : 'Không có thư chưa đọc' }[mail.state] || '';
+  return { off: tr('Chưa nối Gmail. Nối trong cửa sổ Deck trên PC.'), wait: tr('Đang nối Gmail'), refused: tr('Gmail từ chối đăng nhập. Xem cửa sổ Deck trên PC.'),
+    offline: tr('Mất kết nối với Gmail, đang thử lại'), on: mail.list.length ? '' : tr('Không có thư chưa đọc') }[mail.state] || '';
 }
 // What the PC last saw at each link button, by button id: { ok, text }.
 export const links = {};
 export function mailTime(at) {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
-  return d.toLocaleString('vi', today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
+  return d.toLocaleString(LOCALE, today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
 }
 // The computers being watched, or null before the PC has said. Each has id, name, state (wait, on, offline), services,
 // and cpu, ram and swap as percentages or null.
@@ -53,9 +54,9 @@ export const machines = { list: null };
 // A tile that has not chosen a computer shows the first one that is not the PC itself.
 export const machineOf = id => machines.list?.find(m => id ? m.id === id : m.id !== 'pc');
 export function machineNote(m) {
-  if (!m) return machines.list ? 'Chưa chọn máy. Chọn trong cửa sổ Deck trên PC.' : 'Đang kết nối';
+  if (!m) return machines.list ? tr('Chưa chọn máy. Chọn trong cửa sổ Deck trên PC.') : tr('Đang kết nối');
   const down = m.services.filter(s => !s.ok).length;
-  return { wait: 'Đang kết nối', offline: 'Mất kết nối', on: down ? `${down} dịch vụ không trả lời` : m.services.length ? 'Dịch vụ đều chạy' : '' }[m.state];
+  return { wait: tr('Đang kết nối'), offline: tr('Mất kết nối'), on: down ? tr`${down} dịch vụ không trả lời` : m.services.length ? tr('Dịch vụ đều chạy') : '' }[m.state];
 }
 // undefined = not connected yet, null = the PC has no such device.
 export const live = { muted: undefined, vol: undefined, playing: false };
@@ -76,6 +77,7 @@ export function connect(on, token) {
       const m = JSON.parse(e.data);
       if (m.t === 'denied') stopped = true;
       else if (!ready) { ready = true; on.status(true); }
+      if (m.t === 'lang' && m.v !== document.documentElement.lang) return location.reload();
       if (m.t === 'pong') on.latency?.(performance.now() - m.at); else on[m.t]?.(m);
     };
   }
@@ -181,7 +183,7 @@ const inner = {
   mail: it => `<span class="hd">${icon('mail')}${esc(it.label)}<em></em></span>${'<span class="row"></span>'.repeat(3)}`,
   media: (it, _, edit) => {
     const t = edit ? 'span' : 'button';
-    return `<${t} data-media="prev" aria-label="Bài trước">${icon('prev')}</${t}><${t} data-media="toggle" aria-label="Phát hoặc tạm dừng"><span class="p1">${icon('play')}</span><span class="p2">${icon('pause')}</span></${t}><${t} data-media="next" aria-label="Bài sau">${icon('next')}</${t}>`;
+    return `<${t} data-media="prev" aria-label="${tr('Bài trước')}">${icon('prev')}</${t}><${t} data-media="toggle" aria-label="${tr('Phát hoặc tạm dừng')}"><span class="p1">${icon('play')}</span><span class="p2">${icon('pause')}</span></${t}><${t} data-media="next" aria-label="${tr('Bài sau')}">${icon('next')}</${t}>`;
   },
 };
 
@@ -191,8 +193,8 @@ export function renderGrid(root, pages, pageId, edit = false) {
   const free = edit ? 24 - items.reduce((n, i) => n + i.w * i.h, 0) : 0;
   flip(root, () => { root.innerHTML = items.map((it, i) => {
     const tag = edit || it.type === 'vol' || it.type === 'media' ? 'div' : 'button';
-    const role = edit ? `role="button" tabindex="0" draggable="true" aria-label="Sửa ${esc(it.label)}"`
-      : it.type === 'vol' ? 'role="slider" tabindex="0" aria-label="Âm lượng" aria-valuemin="0" aria-valuemax="100"' : '';
+    const role = edit ? `role="button" tabindex="0" draggable="true" aria-label="${tr`Sửa ${esc(it.label)}`}"`
+      : it.type === 'vol' ? `role="slider" tabindex="0" aria-label="${tr('Âm lượng')}" aria-valuemin="0" aria-valuemax="100"` : '';
     const color = (COLORS[it.color] || COLORS.white)[1];
     return `<${tag} class="tile t-${it.type}${it.type === 'link' ? ' t-key' : ''}" data-id="${esc(it.id)}" ${role} style="--w:${+it.w};--h:${+it.h};${l ? cell('l', l[i]) : ''}${p ? cell('p', p[i]) : ''}--c:${color}">${inner[it.type](it, pages, edit)}</${tag}>`;
   }).join('') + '<span class="cell"></span>'.repeat(Math.max(0, free)); });
@@ -202,7 +204,7 @@ export function renderGrid(root, pages, pageId, edit = false) {
 export function paint(root) {
   root.querySelectorAll('.t-mic').forEach(t => {
     t.classList.toggle('muted', live.muted === true);
-    t.querySelector('[data-mic]').textContent = live.muted === undefined ? 'Chưa kết nối' : live.muted === null ? 'Không có mic' : live.muted ? 'Đã tắt mic' : 'Mic đang bật';
+    t.querySelector('[data-mic]').textContent = live.muted === undefined ? tr('Chưa kết nối') : live.muted === null ? tr('Không có mic') : live.muted ? tr('Đã tắt mic') : tr('Mic đang bật');
   });
   root.querySelectorAll('.t-vol').forEach(t => {
     t.style.setProperty('--v', (live.vol ?? 0) / 100);
@@ -212,17 +214,17 @@ export function paint(root) {
   root.querySelectorAll('.t-mail').forEach(t => {
     const note = mailNote();
     t.querySelector('em').classList.toggle('warn', mail.bad > 0);
-    t.querySelector('em').textContent = mail.state === 'offline' ? 'Mất mạng' : mail.unread ? `${mail.unread} chưa đọc` : '';
+    t.querySelector('em').textContent = mail.state === 'offline' ? tr('Mất mạng') : mail.unread ? tr`${mail.unread} chưa đọc` : '';
     t.querySelectorAll('.row').forEach((r, i) => {
       const m = mail.list[i];
-      r.innerHTML = m ? `<b>${esc(m.from)}</b><small>${esc(m.subject)}</small>` : i === 0 && note ? `<small class="say">${esc(note)}</small>` : '';
+      r.innerHTML = m ? `<b>${esc(m.from)}</b><small>${esc(m.subject || tr('(không có tiêu đề)'))}</small>` : i === 0 && note ? `<small class="say">${esc(note)}</small>` : '';
     });
   });
   root.querySelectorAll('.t-media').forEach(t => t.classList.toggle('playing', live.playing));
   root.querySelectorAll('.t-link').forEach(t => {
     const l = links[t.dataset.id];
     t.classList.toggle('up', !!l?.ok); t.classList.toggle('down', l?.ok === false);
-    t.querySelector('small').textContent = t.classList.contains('arm') ? 'Chạm lần nữa để gửi' : l?.text ?? '';
+    t.querySelector('small').textContent = t.classList.contains('arm') ? tr('Chạm lần nữa để gửi') : said(l?.text) ?? '';
   });
   root.querySelectorAll('.t-mini').forEach(t => {
     const m = machineOf(t.querySelector('.hd').dataset.machine), f = t.querySelector('.ft');

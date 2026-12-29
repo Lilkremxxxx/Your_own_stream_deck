@@ -1,5 +1,6 @@
 //! Deck: phones and tablets on the home network press buttons, this PC acts on them.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod lang;
 mod link;
 mod machine;
 mod mail;
@@ -36,7 +37,6 @@ use tao::event_loop::EventLoopProxy;
 use tokio::{net::TcpListener, sync::{broadcast, oneshot}, task::JoinHandle, time::{sleep, sleep_until, timeout}};
 
 const PAIR_TTL: Duration = Duration::from_secs(300);
-const DEFAULT_LAYOUT: &str = include_str!("../web/default.json");
 
 struct Device { id: String, name: String, token: String, online: u32 }
 
@@ -77,14 +77,17 @@ struct Ctx { app: Arc<App>, pc: bool, hosts: Arc<[String]> }
 fn main() {
     let dir = env::var_os("DECK_DIR").map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env::var_os("APPDATA").expect("APPDATA")).join("Deck"));
-    if let Err(e) = fs::create_dir_all(&dir) {
-        return win::alert(&format!("Không tạo được thư mục {}: {e}", dir.display()));
+    let fresh = !dir.exists();
+    let made = fs::create_dir_all(&dir);
+    lang::start(&dir, fresh);
+    if let Err(e) = made {
+        return win::alert(&format!("{} {}: {e}", lang::t("Không tạo được thư mục"), dir.display()));
     }
     // Claim the PC port first: a second copy only brings the running one's window forward.
     let pc = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port())) {
         Ok(l) => l,
         Err(_) if show_running() => return,
-        Err(e) => return win::alert(&format!("Cổng {} đang bị ứng dụng khác dùng: {e}", port())),
+        Err(e) => return win::alert(&format!("{} {}: {e}", lang::t("Ứng dụng khác đang dùng cổng"), port())),
     };
     let hidden = env::args().any(|a| a == "--hidden");
     ui::run(&dir.clone(), port(), hidden, move |ui| _ = thread::spawn(move || {
@@ -92,8 +95,8 @@ fn main() {
             .map_err(|e| e.to_string())
             .and_then(|rt| rt.block_on(serve(dir, pc, ui)).map_err(|e| e.to_string()));
         // Without the service the window and tray are useless, so never outlive it silently.
-        let why = match catch_unwind(AssertUnwindSafe(run)) { Ok(Err(e)) => e, _ => "lỗi không rõ".into() };
-        win::alert(&format!("Deck đã dừng: {why}"));
+        let why = match catch_unwind(AssertUnwindSafe(run)) { Ok(Err(e)) => e, _ => lang::t("lỗi không rõ").into() };
+        win::alert(&format!("{}: {why}", lang::t("Deck đã dừng")));
         exit(1);
     }))
 }
@@ -118,7 +121,7 @@ fn show_running() -> bool {
 
 async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::Ask>) -> std::io::Result<()> {
     let layout = load(&dir.join("layout.json")).filter(|v| check_layout(v).is_ok())
-        .unwrap_or_else(|| serde_json::from_str(DEFAULT_LAYOUT).expect("default layout"));
+        .unwrap_or_else(lang::default_layout);
     let devices = load(&dir.join("devices.json")).map(|v| read_devices(&v)).unwrap_or_default();
     let (bus, _) = broadcast::channel(64);
     let (look, looks) = mpsc::channel();
@@ -532,7 +535,7 @@ impl App {
             let state = match &m.news { None => "wait", Some(_) if load.is_some() => "on", Some(_) => "offline" };
             let ups = m.news.iter().flat_map(|n| &n.services);
             let services: Vec<_> = m.target.services.iter().zip(ups).map(|((name, _), ok)| json!({ "name": name, "ok": ok })).collect();
-            json!({ "id": m.target.id, "name": m.target.name, "state": state, "cpu": load.map(|l| l.cpu), "ram": load.map(|l| l.ram),
+            json!({ "id": m.target.id, "name": m.target.name(), "state": state, "cpu": load.map(|l| l.cpu), "ram": load.map(|l| l.ram),
                 "swap": load.map(|l| l.swap), "services": services })
         }).collect();
         json!({ "t": "machines", "list": list }).to_string()
@@ -577,12 +580,12 @@ impl App {
             }
             if lan_ip().is_some() {
                 if let Some(up) = whole.see(news.load.is_ok()) {
-                    app.alert(&target.name, up, if up { "Đã kết nối lại" } else { "Mất kết nối" });
+                    app.alert(target.name(), up, if up { "Đã kết nối lại" } else { "Mất kết nối" });
                 }
                 // When the whole computer is gone, one alert is enough.
                 if news.load.is_ok() || news.services.contains(&true) {
                     for ((h, (name, _)), ok) in parts.iter_mut().zip(&target.services).zip(&news.services) {
-                        if let Some(up) = h.see(*ok) { app.alert(&format!("{name} · {}", target.name), up, if up { "Đã chạy lại" } else { "Không trả lời" }); }
+                        if let Some(up) = h.see(*ok) { app.alert(&format!("{name} · {}", target.name()), up, if up { "Đã chạy lại" } else { "Không trả lời" }); }
                     }
                 }
             }
@@ -604,7 +607,7 @@ impl App {
             if all.len() > 12 { return Err("Tối đa 12 máy".into()); }
             if all.iter().any(|m| m.target.id != machine::HERE && m.target.at == at) { return Err("Máy này đã có".into()); }
             let free = |n: &str| all.iter().all(|m| m.target.name != n);
-            if name.is_empty() { (1..).map(|i| format!("Máy {i}")).find(|n| free(n)).unwrap_or_default() }
+            if name.is_empty() { (1..).map(|i| format!("{} {i}", lang::t("Máy"))).find(|n| free(n)).unwrap_or_default() }
             else if free(&name) { name } else { return Err(format!("Đã có máy tên {name}")); }
         };
         let new = machine::Target { id: random_hex(), name, at, services: vec![] };
@@ -811,6 +814,16 @@ impl App {
                 _ = self.bus.send(Event::Pc(autostart_msg()));
                 Ok(())
             }
+            "lang" if pc => {
+                let en = match text("v") { "en" => true, "vi" => false, _ => return Err("Lệnh không hợp lệ".into()) };
+                lang::set(&self.dir, en)?;
+                let mut pages = self.layout.lock().unwrap().clone();
+                lang::rename(&mut pages, en);
+                let kept = self.set_layout(pages);
+                _ = self.ui.lock().unwrap().send_event(ui::Ask::Lang);
+                _ = self.bus.send(Event::All(lang::msg()));
+                kept
+            }
             "revoke" if pc => self.edit_devices(|l| l.retain(|d| d.id != text("id"))),
             "gmail" if pc => self.add_gmail(text("user").trim(), text("pass")),
             "check" if pc && text("kind") == "layout" => { self.checked("layout", "", check_file(&m["file"]).map(|()| String::new())); Ok(()) }
@@ -821,7 +834,7 @@ impl App {
             "service_off" if pc => self.edit_machine(text("id"), |t| { t.services.retain(|s| s.1.to_string() != text("link")); Ok(()) }),
             "gmail_off" if pc => self.remove_gmail(text("user")),
             "notify" if pc => {
-                _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": "Thông báo thử", "more": 0, "to": "" }).to_string()));
+                _ = self.bus.send(Event::All(json!({ "t": "notify", "from": "Deck", "subject": lang::t("Thông báo thử"), "more": 0, "to": "" }).to_string()));
                 Ok(())
             }
             _ => Err("Lệnh không hợp lệ".into()),
@@ -837,12 +850,13 @@ fn router(ctx: Ctx) -> Router {
         .route("/index.html", get(|| page(include_str!("../web/index.html"))))
         .route("/style.css", get(|| file("text/css; charset=utf-8", include_str!("../web/style.css"))))
         .route("/deck.js", get(|| file("text/javascript; charset=utf-8", include_str!("../web/deck.js"))))
+        .route("/lang.js", get(|| file("text/javascript; charset=utf-8", include_str!("../web/lang.js"))))
         .route("/awake.js", get(|| file("text/javascript; charset=utf-8", include_str!("../web/awake.js"))))
         .route("/ws", get(ws))
         .route("/pair", post(pair));
     if ctx.pc {
         r = r.route("/pc.html", get(|| page(include_str!("../web/pc.html"))))
-            .route("/default.json", get(|| file("application/json", DEFAULT_LAYOUT)))
+            .route("/default.json", get(|| async { Json(lang::default_layout()) }))
             .route("/pair-code", post(pair_code))
             .route("/show", post(show))
             .route("/apps", get(apps))
@@ -852,8 +866,8 @@ fn router(ctx: Ctx) -> Router {
     r.layer(middleware::from_fn_with_state(ctx.clone(), guard)).with_state(ctx)
 }
 
-async fn page(body: &'static str) -> Response { file("text/html; charset=utf-8", body).await }
-async fn file(kind: &'static str, body: &'static str) -> Response {
+async fn page(body: &'static str) -> Response { file("text/html; charset=utf-8", lang::page(body)).await }
+async fn file(kind: &'static str, body: impl IntoResponse) -> Response {
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-cache")], body).into_response()
 }
 
@@ -879,7 +893,7 @@ async fn export(State(ctx): State<Ctx>, uri: Uri) -> Response {
     let share = uri.query() == Some("share");
     let pages = ctx.app.layout.lock().unwrap().clone();
     let file = layout_file(&if share { shareable(&pages) } else { pages });
-    let name = if share { "attachment; filename=deck-chia-se.json" } else { "attachment; filename=deck-sao-luu.json" };
+    let name = lang::t(if share { "attachment; filename=deck-chia-se.json" } else { "attachment; filename=deck-sao-luu.json" });
     ([(header::CONTENT_DISPOSITION, name), (header::CACHE_CONTROL, "no-store")], Json(file)).into_response()
 }
 
@@ -917,7 +931,7 @@ async fn pair(State(ctx): State<Ctx>, Json(m): Json<Value>) -> Response {
         return (StatusCode::FORBIDDEN, "Mã QR đã dùng hoặc hết hạn").into_response();
     }
     let token = random_hex();
-    let name = m["name"].as_str().unwrap_or("Thiết bị").chars().take(40).collect();
+    let name = m["name"].as_str().unwrap_or("Deck").chars().take(40).collect();
     let device = Device { id: random_hex(), name, token: token.clone(), online: 0 };
     match ctx.app.edit_devices(|l| l.push(device)) {
         Ok(()) => Json(json!({ "token": token })).into_response(),
@@ -958,6 +972,7 @@ async fn session(sock: &mut WebSocket, app: &Arc<App>, device: Option<&str>) -> 
     let mut fresh = true;
     loop {
         if fresh {
+            say(sock, lang::msg()).await?; // first: a page in the other language loads itself again
             say(sock, app.layout_msg(pc)).await?;
             let live = *app.live.lock().unwrap();
             say(sock, live_msg(live)).await?;
@@ -1024,7 +1039,7 @@ mod tests {
 
     #[test]
     fn default_layout_is_valid_and_bad_ones_are_refused() {
-        let good: Value = serde_json::from_str(DEFAULT_LAYOUT).unwrap();
+        let good: Value = lang::default_layout();
         assert_eq!(check_layout(&good), Ok(()));
         assert_eq!(good.as_object().unwrap().keys().next().unwrap(), "home", "page order must survive");
         let mut bad = good.clone();
@@ -1038,7 +1053,7 @@ mod tests {
 
     #[test]
     fn layout_files() {
-        let good: Value = serde_json::from_str(DEFAULT_LAYOUT).unwrap();
+        let good: Value = lang::default_layout();
         let ok = |p: &Value| check_file(&layout_file(p));
         assert_eq!(ok(&good), Ok(()));
         assert!(check_file(&good).is_err() && check_file(&json!([])).is_err());

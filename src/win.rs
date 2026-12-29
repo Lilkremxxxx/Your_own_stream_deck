@@ -7,6 +7,7 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Playback,
     },
     Win32::{
+        Globalization::GetUserDefaultUILanguage,
         Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND, FILETIME, HWND, LPARAM},
         Security::Credentials::*,
         Media::Audio::{Endpoints::IAudioEndpointVolume, *},
@@ -208,6 +209,9 @@ fn input(vk: u16, up: bool) -> INPUT {
 pub fn alert(text: &str) {
     unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Deck"), MB_ICONERROR) };
 }
+
+/// Whether Windows itself is shown in Vietnamese.
+pub fn vietnamese() -> bool { unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x2a } }
 
 /// Windows only lets the copy the user just started hand focus to the running one.
 pub fn let_others_take_focus() {

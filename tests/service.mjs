@@ -222,8 +222,23 @@ try {
   box = await until(deck, 'mail', m => m.unread === 6);
   assert.deepEqual([...new Set(box.list.map(m => m.to))].sort(), ['me@example.com', 'work@example.com']);
   deck.send({ t: 'gmail_off', user: 'me@example.com' }); assert.ok(await deck.next('err'), 'devices cannot remove an account');
+
+  // The language is one choice for the PC and every device. Names Deck gave follow it, names the user gave do not
+  const front1 = async host => (await fetch(`http://${host}/`)).text();
+  assert.match(await front1(LAN), /<html lang="vi">/, 'an install from before the setting stays Vietnamese');
+  deck.send({ t: 'lang', v: 'en' }); assert.ok(await deck.next('err'), 'devices cannot change the language');
+  const pcEn = open(PC); await pcEn.ready;
+  pcEn.send({ t: 'lang', v: 'fr' }); assert.ok(await pcEn.next('err'), 'only the two languages');
+  pcEn.send({ t: 'lang', v: 'en' }); await until(deck, 'lang', m => m.v === 'en');
+  assert.match(await front1(LAN), /<html lang="en">\r?\n<head><script>EN = \{/);
+  assert.equal((await (await fetch(`http://${PC}/default.json`)).json()).home.name, 'Main');
+  pcEn.close();
   await quit(); app = start(); await up();
   deck = open(LAN); await deck.ready; deck.send({ t: 'auth', token }); await until(deck, 'mail', m => m.unread === 6);
+  assert.match(await front1(LAN), /<html lang="en">/, 'the language survives a restart');
+  const back = open(PC); await back.ready;
+  assert.equal((await back.next('machines')).list[0].name, 'This PC');
+  back.send({ t: 'lang', v: 'vi' }); await until(deck, 'lang', m => m.v === 'vi'); back.close();
   const pc4 = open(PC); await pc4.ready;
   const kept = m => m.list.map(x => [x.name, x.services.length]);
   assert.deepEqual(kept(await pc4.next('targets')), [['PC này', 1], ['Mini', 2], ['Máy 1', 0]], 'the computers survive a restart');

@@ -11,20 +11,21 @@ use tray_icon::{
     MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem},
 };
+use crate::lang::t;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 /// The only outside page the window may open: where the user makes the password Deck asks for.
 const APP_PASSWORDS: &str = "https://myaccount.google.com/apppasswords";
 
 #[derive(Debug)]
-pub enum Ask { Show, Quit }
+pub enum Ask { Show, Quit, Lang }
 
 pub fn run(dir: &Path, port: u16, hidden: bool, start: impl FnOnce(EventLoopProxy<Ask>)) -> ! {
     let events = EventLoopBuilder::<Ask>::with_user_event().build();
     start(events.create_proxy());
 
-    let show = MenuItem::new("Mở Deck", true, None);
-    let quit = MenuItem::new("Thoát", true, None);
+    let show = MenuItem::new(t("Mở Deck"), true, None);
+    let quit = MenuItem::new(t("Thoát"), true, None);
     let menu = Menu::with_items(&[&show, &quit]).expect("tray menu");
     let (rgba, size) = icon();
     let tray = TrayIconBuilder::new()
@@ -41,9 +42,9 @@ pub fn run(dir: &Path, port: u16, hidden: bool, start: impl FnOnce(EventLoopProx
         }
     }));
     let ask = events.create_proxy();
-    let quit = quit.id().clone();
+    let quits = quit.id().clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
-        _ = ask.send_event(if e.id == quit { Ask::Quit } else { Ask::Show });
+        _ = ask.send_event(if e.id == quits { Ask::Quit } else { Ask::Show });
     })));
 
     let base = format!("http://localhost:{port}/");
@@ -61,6 +62,7 @@ pub fn run(dir: &Path, port: u16, hidden: bool, start: impl FnOnce(EventLoopProx
                 }
                 None => open = window(target, &mut data, &base),
             },
+            Event::UserEvent(Ask::Lang) => { show.set_text(t("Mở Deck")); quit.set_text(t("Thoát")); }
             Event::UserEvent(Ask::Quit) => *flow = ControlFlow::Exit,
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => open = None,
             _ => {}

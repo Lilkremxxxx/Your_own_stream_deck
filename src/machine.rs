@@ -107,6 +107,9 @@ impl Target {
         Self { id: HERE.into(), name: "PC này".into(), at: Place::machine("127.0.0.1").expect("loopback"), services: vec![] }
     }
 
+    /// The PC's own entry has no name of its own, so it follows the language.
+    pub fn name(&self) -> &str { if self.id == HERE { crate::lang::t("PC này") } else { &self.name } }
+
     pub fn add(&mut self, name: &str, at: Place) -> Result<(), String> {
         if self.services.iter().any(|s| s.1 == at) { return Err("Dịch vụ này đã có".into()); }
         if self.services.len() >= MAX_SERVICES { return Err(format!("Tối đa {MAX_SERVICES} dịch vụ")); }
