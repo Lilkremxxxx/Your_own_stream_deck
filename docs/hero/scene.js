@@ -16,14 +16,17 @@ const pop = (t, at) => t <= at ? 0 : spring({ keyframes: [0, 1], stiffness: 320,
 // ---------- what the PC reports ----------
 const MIC_OFF = 3.1, MIC_ON = 5.2, GAME = 7.7, HOME = 9.5, DOWN = 10.1, UP = 12.35;
 const vol = track([0, 64], [5.7, 64], [6.8, 22], [12.2, 22], [13, 64]);
-pages.home.items.find(i => i.id === 'mini').label = 'Mini PC';
+// Names a user can type themselves are in English here. Deck's own words stay as the app shows them.
+const NAMES = { mini: 'Mini PC', alttab: 'Switch window', deaf: 'Deafen Discord', fgame: 'Game', fwork: 'Work', shot: 'Screenshot', desk: 'Show desktop', lock: 'Lock PC', rec: 'Record clip', gdeaf: 'Deafen Discord', grec: 'Record clip', galt: 'Switch window' };
+pages.home.name = 'Main'; pages.work.name = 'Work';
+for (const p of Object.values(pages)) for (const it of p.items) it.label = NAMES[it.id] ?? it.label;
 pages.home.items.find(i => i.id === 'mini').machine = 'mini';
 // A fuller game page than the default one, so the change of page is easy to see.
 pages.game.items.push(...['media', 'mini', 'mail', 'desk', 'lock'].map(id => ({ ...pages.home.items.find(i => i.id === id), id: `g-${id}` })));
 Object.assign(mail, { state: 'on', unread: 3, list: [
-  { from: 'Ngân hàng', subject: 'Sao kê tháng 12 đã sẵn sàng' },
-  { from: 'Phòng đào tạo', subject: 'Lịch bảo vệ thay đổi' },
-  { from: 'Cửa hàng', subject: 'Đơn hàng đang giao' }] });
+  { from: 'Bank', subject: 'Your December statement is ready' },
+  { from: 'Alex', subject: 'Meeting moved to 3 pm' },
+  { from: 'Shop', subject: 'Your order is on its way' }] });
 live.playing = true;
 function report(t) {
   const down = t >= DOWN && t < UP, wave = n => Math.sin(t / LENGTH * Math.PI * 2 * n);
@@ -130,6 +133,7 @@ const iphone = device(phone, { w: 4.05, h: 8.36, r: .66, sw: 3.715, sh: 8.038, s
 ipad.position.set(3.4, .35, 0); iphone.position.set(8.9, -1.1, 2.6);
 
 // ---------- camera ----------
+// It stands still between the moves: that keeps the file small enough for a sharp picture.
 //                 wide           phone: mic      tablet: volume  tablet: game    alert           wide
 const beat = (...v) => track([0, v[0]], [2.0, v[0]], [2.8, v[1]], [4.9, v[1]], [5.6, v[2]], [7.1, v[2]], [7.8, v[3]], [9.6, v[3]], [10.2, v[4]], [12.0, v[4]], [LENGTH, v[0]]);
 const cam = { x: beat(1, 5, -1, 2, 4), y: beat(2.4, 1.6, 2.4, 1.4, 1), z: beat(33, 30, 30.5, 32, 30.5) };
@@ -138,11 +142,11 @@ const turn = beat(-.22, -.16, .12, -.14, -.24);
 
 // ---------- words ----------
 const WORDS = [
-  [0, 2.3, 'Màn hình cũ, bàn phím mới', 'Biến iPad, iPhone và máy Android cũ thành Stream Deck cho PC Windows.'],
-  [2.5, 5.1, 'Tắt mic bằng một chạm', 'Kể cả khi đang chơi game. Mọi thiết bị đổi theo cùng lúc.'],
-  [5.3, 7.3, 'Vuốt để chỉnh âm lượng', 'Qua Wi-Fi nhà bạn, không cần tài khoản hay đám mây.'],
-  [7.5, 9.7, 'Mở game, nút tự đổi', 'Mỗi ứng dụng có thể có một trang nút riêng.'],
-  [9.9, 12.4, 'Dịch vụ ngừng, biết ngay', 'Theo dõi mini PC, server và Gmail ngay trên deck.'],
+  [0, 2.3, 'Old screen, new controls', 'Turn an old iPad, iPhone or Android into a Stream Deck for your Windows PC.'],
+  [2.5, 5.1, 'Mute with one tap', 'Even in the middle of a game. Every device changes at once.'],
+  [5.3, 7.3, 'Slide to set the volume', 'Over your home Wi-Fi. No account, no cloud.'],
+  [7.5, 9.7, 'Open a game, get its page', 'Each app can have its own page of buttons.'],
+  [9.9, 12.4, 'Know when a service stops', 'Watch your mini PC, server and Gmail from the deck.'],
 ].map(([from, to, title, text], i, all) => {
   const el = document.createElement('div');
   el.innerHTML = `<h1>${title}</h1><p>${text}</p>`;
@@ -161,8 +165,7 @@ function draw(t) {
   report(t);
   drawScreen(pad, t); drawScreen(phone, t);
   WORDS.forEach(w => w(t));
-  const sway = Math.sin(t / LENGTH * Math.PI * 2);
-  ipad.rotation.set(-.03, turn(t) + .02 * sway, 0); iphone.rotation.set(-.03, turn(t) * 1.25 - .03 * sway, 0);
+  ipad.rotation.set(-.03, turn(t), 0); iphone.rotation.set(-.03, turn(t) * 1.25, 0);
   ipad.shine.uniforms.shift.value = .1 - turn(t); iphone.shine.uniforms.shift.value = .05 - turn(t);
   camera.position.set(cam.x(t), cam.y(t), cam.z(t)); camera.lookAt(aim.x(t), aim.y(t), 0);
   // Keep the left third free for the words.

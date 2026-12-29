@@ -2,61 +2,64 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/hero-still.webp">
-  <img src="docs/hero.webp" width="100%" alt="Deck trên iPad và iPhone: tắt mic bằng một chạm, vuốt chỉnh âm lượng, tự đổi trang khi mở game, báo khi một dịch vụ ngừng chạy">
+  <img src="docs/hero.webp" width="100%" alt="Deck on an iPad and an iPhone: muting the mic with one tap, sliding the volume, switching pages when a game opens, and warning when a service stops">
 </picture>
 
 # Deck
 
-**Biến iPad, iPhone và máy Android cũ thành Stream Deck cho PC Windows, qua mạng nhà.**
+**Turn an old iPad, iPhone or Android device into a Stream Deck for your Windows PC, over your home network.**
 
-[Tải về](#tải-về) · [Dùng](#dùng) · [Hướng dẫn từng phần](#hướng-dẫn-từng-phần) · [Giới hạn](#giới-hạn-hiện-tại) · [Tự build](#tự-build)
+[Download](#download) · [Getting started](#getting-started) · [Guides](#guides) · [Limitations](#limitations) · [Build it yourself](#build-it-yourself)
 
 </div>
 
-## Làm được gì
+> [!NOTE]
+> Deck's own interface is in Vietnamese for now. This page gives each button's name as it appears in the app, with the English meaning next to it. You can name your own buttons and pages in any language.
 
-| Tính năng | Chi tiết |
+## What it does
+
+| Feature | Details |
 |---|---|
-| **Mic, âm lượng, nhạc** | Tắt mic bằng một chạm, kể cả khi đang chơi game toàn màn hình. Mọi thiết bị đổi theo cùng lúc. |
-| **Phím tắt và macro** | Một nút có thể mở ứng dụng, chờ, gõ chữ rồi nhấn phím. |
-| **Trang theo ứng dụng** | Mở game thì hiện trang Game, thoát ra thì về trang cũ. |
-| **Gmail** | Thư chưa đọc của nhiều tài khoản trong một ô. Deck chỉ đọc, không sửa hộp thư. |
-| **Theo dõi máy và link** | CPU, RAM, swap và dịch vụ của mini PC hay server. Có gì ngừng chạy thì báo ngay trên deck. |
+| **Mic, volume, media** | Mute with one tap, even in a full-screen game. Every device changes at once. |
+| **Shortcuts and macros** | One button can open an app, wait, type text and press keys. |
+| **Pages that follow your apps** | Open a game and its page appears. Leave it and the previous page comes back. |
+| **Gmail** | Unread mail from several accounts in one tile. Deck only reads; it never changes your mailbox. |
+| **Computers and links** | CPU, RAM, swap and services of a mini PC or server. If something stops, the deck tells you. |
 
-Thiết bị chỉ cần trình duyệt, không phải cài app.
+Your devices only need a browser. There is no app to install on them.
 
-## Sửa nút ngay trên PC
+## Edit it on your PC
 
-Kéo nút tới ô bất kỳ, đổi tên, màu, biểu tượng và kích thước. Thay đổi hiện ngay trên các thiết bị.
+Drag a button to any cell and change its name, color, icon and size. Your devices update right away.
 
-<img src="docs/editor.webp" width="100%" alt="Cửa sổ Deck trên PC: danh sách nút bên trái, bố cục iPad ở giữa, phần chỉnh nút bên phải">
+<img src="docs/editor.webp" width="100%" alt="The Deck window on the PC: buttons to add on the left, the iPad layout in the middle, and the settings of the selected button on the right">
 
-## Tải về
+## Download
 
-1. Tải file zip mới nhất ở trang [Releases](https://github.com/Lilkremxxxx/Your_own_stream_deck/releases), giải nén vào một folder cố định. Giữ `deck.exe` và `WebView2Loader.dll` cạnh nhau.
-2. Mở `deck.exe`. File chưa có chữ ký số nên Windows có thể cảnh báo; nếu bạn tin nguồn tải, bấm **More info → Run anyway**.
-3. Khi Windows hỏi về tường lửa, chọn **Allow** cho mạng riêng (Private), nếu không điện thoại và máy tính bảng sẽ không vào được.
+1. Get the latest zip from [Releases](https://github.com/Lilkremxxxx/Your_own_stream_deck/releases) and extract it to a folder you will keep. Leave `deck.exe` and `WebView2Loader.dll` next to each other.
+2. Open `deck.exe`. The file is not code-signed, so Windows may warn you. If you trust where you got it, choose **More info → Run anyway**.
+3. When Windows asks about the firewall, choose **Allow** for private networks. Otherwise your phone and tablet cannot connect.
 
-| Thiết bị | Cần có |
+| Device | Needs |
 |---|---|
-| **PC** | Windows 11, hoặc Windows 10 có [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
-| **iPad, iPhone** | iPadOS hoặc iOS 16 trở lên |
-| **Android** | Chrome 105 trở lên |
+| **PC** | Windows 11, or Windows 10 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| **iPad, iPhone** | iPadOS or iOS 16 or later |
+| **Android** | Chrome 105 or later |
 
-## Dùng
+## Getting started
 
-1. Cửa sổ Deck hiện ra để chỉnh nút. Đóng cửa sổ thì Deck thu xuống khay hệ thống và vẫn chạy; chuột phải vào icon khay để thoát.
-2. Bấm **Ghép thiết bị**, dùng camera của iPad, iPhone hoặc Android quét mã QR. Thiết bị phải ở cùng mạng Wi-Fi với PC.
-3. Trên iPad hoặc iPhone: Chia sẻ → Thêm vào MH chính, để mở toàn màn hình. Xoay ngang được nếu khóa xoay đang tắt.
-4. Muốn Deck tự mở khi đăng nhập: bật **Tự chạy cùng Windows** trong cửa sổ Deck.
+1. The Deck window opens so you can edit your buttons. Closing it sends Deck to the system tray, where it keeps running. To quit, right-click the tray icon.
+2. Click **Ghép thiết bị** (Pair a device) and scan the QR code with the camera of your iPad, iPhone or Android device. It must be on the same Wi-Fi as the PC.
+3. On an iPad or iPhone, choose Share → Add to Home Screen to open Deck full screen. It rotates to landscape if rotation lock is off.
+4. To start Deck when you sign in, turn on **Tự chạy cùng Windows** (Start with Windows) in the Deck window.
 
-## Hướng dẫn từng phần
+## Guides
 
 <details>
-<summary><b>Thiết bị không vào được: mở tường lửa</b></summary>
+<summary><b>A device cannot connect: open the firewall</b></summary>
 <br>
 
-Thiết bị khác chỉ vào được khi Windows cho phép cổng 8787. Nếu lỡ bấm Cancel ở hộp hỏi, mở **Allow an app through Windows Firewall** và tích ô Private cho Deck. Hoặc tạo luật trước khi mở Deck lần đầu, trong PowerShell quyền admin tại folder chứa `deck.exe`:
+Other devices can only connect if Windows allows port 8787. If you clicked Cancel when Windows asked, open **Allow an app through Windows Firewall** and tick Private for Deck. Or create the rule before you first open Deck, in PowerShell as administrator, from the folder that contains `deck.exe`:
 
 ```powershell
 New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPort 8787 -RemoteAddress LocalSubnet -Program "$PWD\deck.exe" -Action Allow
@@ -65,115 +68,115 @@ New-NetFirewallRule -DisplayName Deck -Direction Inbound -Protocol TCP -LocalPor
 </details>
 
 <details>
-<summary><b>Nối Gmail</b></summary>
+<summary><b>Connect Gmail</b></summary>
 <br>
 
-1. Bật xác minh 2 bước cho tài khoản Google, rồi tạo **mật khẩu ứng dụng** tại https://myaccount.google.com/apppasswords.
-2. Trong cửa sổ Deck, mở mục **Gmail**, nhập địa chỉ và mật khẩu ứng dụng đó rồi bấm **Kiểm tra và thêm**. Thêm bao nhiêu tài khoản cũng được, thư gộp vào một ô.
+1. Turn on 2-Step Verification for your Google account, then create an **app password** at https://myaccount.google.com/apppasswords.
+2. In the Deck window, open **Gmail**, enter your address and that app password, then click **Kiểm tra và thêm** (Check and add). Add as many accounts as you like; their mail shares one tile.
 
-Deck chỉ đọc: không đánh dấu đã đọc, không tải nội dung thư. Nó hiện thư chưa đọc trong hộp đến, trừ nhóm Quảng cáo và Mạng xã hội. Mật khẩu nằm trong Windows Credential Manager, không gửi xuống iPad. Người gửi, địa chỉ và tiêu đề thư thì có gửi xuống các thiết bị đã ghép.
+Deck only reads: it does not mark mail as read or download message bodies. It shows unread mail in your inbox, except the Promotions and Social tabs. Your password is kept in Windows Credential Manager and is never sent to your devices. The sender, address and subject of each mail are sent to paired devices.
 
 </details>
 
 <details>
-<summary><b>Theo dõi mini PC, server</b></summary>
+<summary><b>Watch a mini PC or server</b></summary>
 <br>
 
-Xem CPU, RAM, swap và các dịch vụ của nhiều máy cùng lúc. **PC này** có sẵn, không cần cài gì. Máy khác, ví dụ mini PC hay server, chạy Windows, Linux hoặc macOS đều được. Hai máy nối nhau qua [Tailscale](https://tailscale.com) hoặc cùng mạng nhà.
+See the CPU, RAM, swap and services of several computers at once. **PC này** (This PC) is built in and needs no setup. Other computers can run Windows, Linux or macOS, and connect through [Tailscale](https://tailscale.com) or your home network.
 
-1. Trên máy khác cần theo dõi, cài [Glances](https://github.com/nicolargo/glances) (bản 4 hoặc 5, cần Python; bản 5 cần Python 3.11 trở lên) rồi chạy, thay bằng IP Tailscale của chính máy đó:
+1. On the other computer, install [Glances](https://github.com/nicolargo/glances) (version 4 or 5; it needs Python, and version 5 needs Python 3.11 or later). Then run it with that computer's own Tailscale IP:
 
    ```
    pip install "glances[web]"
    glances -w -B 100.x.y.z
    ```
 
-2. Trong cửa sổ Deck, mở mục **Theo dõi máy**, dán link hoặc IP của máy, đặt tên, bấm **Kiểm tra** rồi **Thêm máy này**. Bấm vào một máy để thêm dịch vụ của nó cũng theo cách đó: dán link, hoặc chỉ nhập số cổng trên máy ấy.
-3. Mỗi nút **Theo dõi máy** hiện một máy: bấm vào nút rồi chọn ở mục **Máy**. Thiết bị chỉ nhận tên máy và số liệu, không nhận địa chỉ.
+2. In the Deck window, open **Theo dõi máy** (Watch computers), paste the computer's link or IP, name it, click **Kiểm tra** (Check), then **Thêm máy này** (Add this computer). Click a computer to add its services the same way: paste a link, or just enter a port number on that computer.
+3. Each **Theo dõi máy** button shows one computer: click the button and pick one under **Máy** (Computer). Devices receive only the name and the numbers, not the address.
 
-Glances không hỏi mật khẩu, ai vào được địa chỉ đó đều xem được thông tin máy. Vì vậy hãy dùng `-B` với IP Tailscale, đừng dùng `0.0.0.0`. Deck chưa hỗ trợ Glances có đặt mật khẩu. "Đang chạy" nghĩa là cổng có trả lời, không phải dịch vụ không có lỗi.
-
-</details>
-
-<details>
-<summary><b>Cảnh báo và nút theo link</b></summary>
-<br>
-
-Nút **Theo dõi link, gửi lệnh** làm được hai việc, dùng một hoặc cả hai:
-
-- **Link theo dõi:** Deck mở link đó 15 giây một lần. Nút tô đỏ khi link không trả lời, trả về 404, 410 hoặc lỗi 5xx.
-- **Gửi lệnh:** chạm 2 lần để gửi một yêu cầu POST hoặc GET tới link khác, ví dụ webhook khởi động lại dịch vụ. Deck không tự đi theo link chuyển hướng.
-
-Khi một link, một dịch vụ hoặc cả máy đang theo dõi ngừng trả lời 2 lần liên tiếp, các thiết bị đang mở Deck hiện cảnh báo đỏ, và báo lại khi nó chạy. Thứ đã hỏng từ trước khi mở Deck chỉ tô đỏ, không báo.
-
-Link có thể chứa mã bí mật nên chỉ lưu trên PC, trong `%APPDATA%\Deck\layout.json` (không mã hóa). Thiết bị chỉ nhận tên nút và trạng thái.
+Glances does not ask for a password, so anyone who can reach that address can see the computer's details. Use `-B` with the Tailscale IP, not `0.0.0.0`. Deck does not support password-protected Glances yet. "Đang chạy" (Running) means the port answers, not that the service is free of errors.
 
 </details>
 
 <details>
-<summary><b>Tự mở trang theo ứng dụng</b></summary>
+<summary><b>Alerts and link buttons</b></summary>
 <br>
 
-Tạo một folder, bấm vào nó rồi chọn ứng dụng ở **Tự mở trang này khi bạn dùng** (ứng dụng phải đang mở). Khi ứng dụng đó lên trước, deck sang trang này. Rời đi khoảng 1 giây thì deck về trang cũ. Trang bạn tự mở bằng tay thì deck để yên.
+The **Theo dõi link, gửi lệnh** (Watch a link, send a command) button does two things. Use one or both:
 
-Danh sách ứng dụng chỉ nằm trên PC, thiết bị chỉ biết cần mở trang nào. Ứng dụng tải từ Microsoft Store có thể không hiện trong danh sách.
+- **Link theo dõi** (Link to watch): Deck opens the link every 15 seconds. The button turns red when the link does not answer, or returns 404, 410 or a 5xx error.
+- **Khi chạm 2 lần, gửi lệnh tới link** (On a double tap, send a command to a link): sends a POST or GET request, for example to a webhook that restarts a service. Deck does not follow redirects.
+
+When a link, a service or a whole computer fails to answer twice in a row, every device with Deck open shows a red alert, and another message when it is back. Anything that was already down when Deck started only turns red, without an alert.
+
+Links may contain secrets, so they stay on the PC in `%APPDATA%\Deck\layout.json` (not encrypted). Devices receive only the button's name and state.
 
 </details>
 
 <details>
-<summary><b>Macro nhiều bước, ví dụ với OBS</b></summary>
+<summary><b>Switch pages with your apps</b></summary>
 <br>
 
-Chọn một nút phím tắt, đổi sang **Macro nhiều bước**, rồi thêm bước: nhấn phím, gõ chữ, chờ, mở ứng dụng. Ví dụ quay màn hình bằng OBS:
+Create a folder, click it, then pick an app under **Tự mở trang này khi bạn dùng** (Open this page when you use). The app must be running. When that app comes to the front, the deck switches to this page. About a second after you leave it, the deck goes back. Pages you open by hand are left alone.
 
-1. Trong OBS → Settings → Hotkeys, gán cùng một phím, ví dụ Ctrl + Alt + R, cho cả **Start Recording** và **Stop Recording**.
-2. Trong Deck: **Mở ứng dụng** OBS Studio, rồi **Nhấn phím** Ctrl + Alt + R. Deck tự chờ OBS hiện cửa sổ.
-
-Bấm nút lần đầu là mở OBS và quay, bấm lần nữa là dừng quay.
+The list of apps stays on the PC; devices only learn which page to open. Apps from the Microsoft Store may not appear in the list.
 
 </details>
 
 <details>
-<summary><b>Sao lưu và chia sẻ bố cục</b></summary>
+<summary><b>Macros, with OBS as an example</b></summary>
 <br>
 
-Mở mục **Bố cục** trong cửa sổ Deck:
+Select a shortcut button, switch it to **Macro nhiều bước** (Multi-step macro), then add steps: press keys, type text, wait, open an app. For example, to record your screen with OBS:
 
-- **Sao lưu ra file** giữ đủ mọi nút, kể cả link và chữ trong macro. Link có thể chứa mã bí mật, nên đừng gửi file này cho người khác. File không gồm tài khoản Gmail và danh sách máy theo dõi.
-- **Xuất để chia sẻ** giữ phím tắt, tên nút và tên ứng dụng; bỏ link, chữ gõ trong macro và máy theo dõi.
-- **Chọn file** để nhập. Deck kiểm tra file, liệt kê từng macro và link, rồi bạn mới bấm thay. Macro có thể gõ lệnh vào máy bạn, nên chỉ nhập file của người bạn tin. Link bị bỏ trừ khi bạn tích **Giữ link**.
+1. In OBS → Settings → Hotkeys, set the same keys, such as Ctrl + Alt + R, for both **Start Recording** and **Stop Recording**.
+2. In Deck, add **Mở ứng dụng** (Open app) with OBS Studio, then **Nhấn phím** (Press keys) with Ctrl + Alt + R. Deck waits for the OBS window to appear.
 
-Bố cục cũ lấy lại được bằng **Hoàn tác**. Nếu đã đóng cửa sổ, nhập lại file `%APPDATA%\Deck\layout-old.json`.
+The first press opens OBS and starts recording. The next one stops it.
 
 </details>
 
-## Giới hạn hiện tại
+<details>
+<summary><b>Back up and share your layout</b></summary>
+<br>
 
-- Nút mic tắt mọi micro của Windows, nên mọi app đều mất mic cùng lúc.
-- Nếu tắt Deck khi mic đang tắt, lần mở sau Deck chỉ bật lại mic mặc định. Mic khác thì bật trong Cài đặt âm thanh.
-- "Tắt tiếng Discord" gửi Ctrl + Shift + D. Muốn dùng khi đang chơi game, hãy gán phím này trong Discord → Cài đặt → Phím tắt.
-- Kết nối là HTTP: máy khác trong mạng nhà có thể nghe lén. Đừng dùng trên Wi-Fi công cộng.
-- Windows không cho gửi phím tới app chạy quyền admin, trừ khi Deck cũng chạy quyền admin.
-- Nút mặt trời trên deck giữ màn hình luôn sáng khi Deck đang mở trên màn hình; nên cắm sạc. Sau khi mở lại Deck, chạm một lần bất kỳ để nó chạy tiếp.
-- Nếu router cấp địa chỉ mới cho PC, thiết bị phải ghép lại. Đặt IP cố định cho PC trong router để tránh.
+Open **Bố cục** (Layout) in the Deck window:
 
-## Cách hoạt động
+- **Sao lưu ra file** (Back up to a file) keeps every button, including links and the text in macros. Links may contain secrets, so do not send this file to anyone. It does not include your Gmail accounts or the computers you watch.
+- **Xuất để chia sẻ** (Export to share) keeps shortcuts, button names and app names. It leaves out links, text typed by macros and watched computers.
+- **Chọn file** (Choose a file) imports a layout. Deck checks the file and lists every macro and link before you confirm. A macro can type commands into your computer, so only import files from people you trust. Links are dropped unless you tick **Giữ link** (Keep links).
 
-- `src/win.rs`: mic, âm lượng, phím và media, chạy trong một luồng riêng.
-- `src/ui.rs`: cửa sổ và icon khay, hiển thị bằng WebView2 có sẵn trong Windows 11.
-- `src/main.rs`: server, ghép thiết bị, lưu bố cục vào `%APPDATA%\Deck`.
-- `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, theo dõi máy và link.
-- `web/`: deck (`index.html`) và cửa sổ chỉnh sửa (`pc.html`).
+**Hoàn tác** (Undo) brings your old layout back. If you have already closed the window, import `%APPDATA%\Deck\layout-old.json`.
 
-Thiết bị chỉ gửi mã nút. Phím tắt, macro và link nằm trên PC, không gửi xuống thiết bị, và chỉ PC sửa được.
+</details>
 
-## Tự build
+## Limitations
 
-Cần [rustup](https://rustup.rs), PowerShell 7 và Node.js (chỉ để kiểm thử). `build.ps1` tự lo phần link, không cần Visual Studio.
+- The mic button mutes every microphone in Windows, so all apps lose the mic together.
+- If you quit Deck while the mic is muted, the next start only unmutes the default mic. Unmute the others in Windows sound settings.
+- The Discord button in the sample layout sends Ctrl + Shift + D. To use it while gaming, assign those keys in Discord → User Settings → Keybinds.
+- The connection is plain HTTP, so another device on your home network could listen in. Do not use Deck on public Wi-Fi.
+- Windows does not let Deck send keys to apps running as administrator unless Deck runs as administrator too.
+- The sun button keeps the screen on while Deck is open on it, so plug the device in. After reopening Deck, tap anywhere once to resume it.
+- If your router gives the PC a new address, you have to pair your devices again. Reserve an IP for the PC in your router to avoid this.
+
+## How it works
+
+- `src/win.rs`: mic, volume, keys and media, on a thread of its own.
+- `src/ui.rs`: the window and tray icon, drawn with the WebView2 built into Windows 11.
+- `src/main.rs`: the server and pairing; saves your layout in `%APPDATA%\Deck`.
+- `src/mail.rs`, `src/machine.rs`, `src/link.rs`: Gmail, watched computers and links.
+- `web/`: the deck (`index.html`) and the editor (`pc.html`).
+
+Devices only send a button's ID. Shortcuts, macros and links stay on the PC, are never sent to devices, and can only be edited there.
+
+## Build it yourself
+
+You need [rustup](https://rustup.rs), PowerShell 7 and Node.js (for the tests only). `build.ps1` takes care of linking, so Visual Studio is not required.
 
 ```powershell
 ./build.ps1 build --release   # target/release/deck.exe
-./package.ps1                 # file zip trong dist/
+./package.ps1                 # zip file in dist/
 ```
 
 ```powershell
@@ -182,10 +185,10 @@ node web/deck.test.mjs
 ./build.ps1 build; node tests/service.mjs
 ```
 
-Ảnh động ở đầu trang dựng từ giao diện thật của Deck với dữ liệu giả, bằng [three.js](https://github.com/mrdoob/three.js), [Motion](https://github.com/motiondivision/motion) và [HyperFrames](https://github.com/heygen-com/hyperframes). Mã nguồn ở [docs/hero](docs/hero); cần thêm ffmpeg để xuất lại: `npm install`, rồi `npm run render`.
+The animation at the top is made from Deck's real interface with made-up data, using [three.js](https://github.com/mrdoob/three.js), [Motion](https://github.com/motiondivision/motion) and [HyperFrames](https://github.com/heygen-com/hyperframes). Its source is in [docs/hero](docs/hero). To render it again you also need ffmpeg: run `npm install`, then `npm run render`.
 
-## Giấy phép
+## License
 
-[MIT](LICENSE). Thông báo bản quyền của các thư viện đi kèm nằm trong `THIRD-PARTY.txt` của file zip, do `package.ps1` tự gom.
+[MIT](LICENSE). The notices of the bundled libraries are in `THIRD-PARTY.txt` inside the zip, collected by `package.ps1`.
 
-Deck là dự án cá nhân, không liên quan đến Elgato. "Stream Deck" là thương hiệu của họ.
+Deck is a personal project and is not affiliated with Elgato. "Stream Deck" is their trademark.

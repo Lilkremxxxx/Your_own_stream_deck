@@ -3,7 +3,7 @@
   "type": "module",
   "scripts": {
     "build": "esbuild scene.js --bundle --format=iife --outfile=build/scene.js && node -e \"fs.copyFileSync('../../web/style.css','build/style.css')\"",
-    "render": "npm run build && hyperframes render --format png-sequence --workers 2 -o out && ffmpeg -y -framerate 30 -i out/frame_%06d.png -c:v libwebp_anim -q:v 70 -compression_level 4 -loop 0 ../hero.webp"
+    "render": "npm run build && hyperframes render --format png-sequence --resolution landscape --workers 2 -o out && ffmpeg -y -framerate 30 -i out/frame_%06d.png -c:v libwebp_anim -q:v 90 -compression_level 4 -loop 0 ../hero.webp"
   },
   "devDependencies": { "esbuild": "0.28.2", "hyperframes": "0.10.81", "motion": "15.0.3", "three": "0.188.0" }
 }
