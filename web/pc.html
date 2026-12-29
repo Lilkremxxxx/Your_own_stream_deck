@@ -204,9 +204,11 @@ function change(fn, redrawPanel = true, hold) {
   undo.push(before);
   commit(redrawPanel);
 }
+// Every edit is answered with the layout. An answer to an older edit would undo the newer ones for a moment.
+let unanswered = 0;
 function commit(redrawPanel = true) {
   if (!pages[page]) page = 'home';
-  if (!send({ t: 'layout', pages })) toast(tr('Mất kết nối với Deck, thay đổi chưa được lưu.'));
+  if (send({ t: 'layout', pages })) unanswered++; else toast(tr('Mất kết nối với Deck, thay đổi chưa được lưu.'));
   draw(redrawPanel);
 }
 function draw(redrawPanel = true) {
@@ -308,6 +310,7 @@ grid.onclick = e => { const t = e.target.closest('.tile'); if (t) pick(t); };
 grid.onkeydown = e => { const t = e.target.closest('.tile'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(t); } };
 
 // Drag with pointer events: the browser's own drag and drop shows a dead ghost and cannot animate the others.
+grid.ondragstart = e => e.preventDefault(); // a leftover selection would start it and cancel ours
 grid.onpointerdown = e => {
   const el = e.target.closest('.tile');
   if (el && !e.button) drag = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, left: el.offsetLeft, top: el.offsetTop };
@@ -525,7 +528,8 @@ $('qr').onclick = e => { if (e.target.closest('button')) $('qr').close(); };
 let known;
 const send = connect({
   status: ok => { document.querySelector('.pc').classList.toggle('off', !ok); if (!ok) toast(tr('Mất kết nối với Deck, đang nối lại')); },
-  layout(m) { if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { load(m.pages); draw(); } },
+  lang() { unanswered = 0; }, // the first message of a connection
+  layout(m) { if (unanswered && --unanswered) return; if (JSON.stringify(m.pages) !== JSON.stringify(pages)) { load(m.pages); draw(); } },
   live(m) { Object.assign(live, m); paint(grid); },
   devices({ list }) {
     if (known !== undefined && list.length > known) { $('qr').close(); toast(tr('Đã ghép thiết bị mới')); }

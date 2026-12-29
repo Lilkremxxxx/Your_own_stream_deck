@@ -120,8 +120,7 @@ fn show_running() -> bool {
 }
 
 async fn serve(dir: PathBuf, pc: std::net::TcpListener, ui: EventLoopProxy<ui::Ask>) -> std::io::Result<()> {
-    let layout = load(&dir.join("layout.json")).filter(|v| check_layout(v).is_ok())
-        .unwrap_or_else(lang::default_layout);
+    let layout = load_if(&dir.join("layout.json"), check_layout).unwrap_or_else(lang::default_layout);
     let devices = load(&dir.join("devices.json")).map(|v| read_devices(&v)).unwrap_or_default();
     let (bus, _) = broadcast::channel(64);
     let (look, looks) = mpsc::channel();
@@ -189,9 +188,12 @@ fn lan_ip() -> Option<IpAddr> {
 // ---------- files ----------
 
 /// A damaged file is set aside, not overwritten by the next save.
-fn load(path: &Path) -> Option<Value> {
-    let text = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).inspect_err(|e| {
+fn load(path: &Path) -> Option<Value> { load_if(path, |_| Ok(())) }
+
+/// The same for a file that can be read but that this version cannot use, such as a layout from a newer one.
+fn load_if(path: &Path, fits: impl Fn(&Value) -> Result<(), String>) -> Option<Value> {
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string()).and_then(|v| fits(&v).map(|()| v)).inspect_err(|e| {
         eprintln!("{} bị hỏng ({e}), đã đổi tên thành .bad", path.display());
         _ = fs::rename(path, path.with_extension("bad"));
     }).ok()
@@ -1049,6 +1051,37 @@ mod tests {
         bad["home"]["items"][0]["w"] = 9.into();
         assert!(check_layout(&bad).is_err());
         assert!(check_layout(&json!({})).is_err());
+    }
+
+    #[test]
+    fn what_a_button_does() {
+        let does = |item: Value, cmd| App::command(&item, cmd);
+        assert_eq!(does(json!({ "type": "mic" }), ""), Ok(win::Cmd::ToggleMic));
+        assert_eq!(does(json!({ "type": "key", "hotkey": "Win + L" }), ""), Ok(win::Cmd::Lock));
+        let music: HashSet<String> = ["next", "prev", "toggle"].map(|c| format!("{:?}", does(json!({ "type": "media" }), c).unwrap())).into();
+        assert_eq!(music.len(), 3, "each its own key");
+        for (item, cmd) in [(json!({ "type": "media" }), "stop"), (json!({ "type": "key" }), ""), (json!({ "type": "mail" }), ""), (json!({}), "next")] {
+            assert!(does(item.clone(), cmd).is_err(), "{item}");
+        }
+    }
+
+    #[test]
+    fn a_layout_deck_cannot_use_is_kept() {
+        let dir = env::temp_dir().join(format!("deck-test-load-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (path, bad) = (dir.join("layout.json"), dir.join("layout.bad"));
+        let good = lang::default_layout();
+        let mut newer = good.clone();
+        newer["home"]["items"][3]["hotkey"] = "Ctrl + FutureKey".into();
+        for text in [newer.to_string().into_bytes(), b"{ cut off".to_vec(), b"{\"home\":\"\xff\"}".to_vec()] {
+            fs::write(&path, &text).unwrap();
+            assert_eq!(load_if(&path, check_layout), None);
+            assert!(!path.exists() && fs::read(&bad).unwrap() == text, "set aside whole");
+        }
+        save(&path, &good).unwrap();
+        assert_eq!(load_if(&path, check_layout), Some(good));
+        assert_eq!(load(&dir.join("none.json")), None);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -96,6 +96,35 @@ mod tests {
     }
 
     #[test]
+    fn answers() {
+        let to = |reply: &'static str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let link = Link::parse(&format!("http://{}/x", l.local_addr().unwrap())).unwrap();
+            let asked = std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let (mut all, mut part) = (vec![], [0; 512]);
+                while !all.ends_with(b"\r\n\r\n") { let n = s.read(&mut part).unwrap(); all.extend_from_slice(&part[..n]); }
+                s.write_all(reply.as_bytes()).unwrap();
+                String::from_utf8(all).unwrap()
+            });
+            (link, asked)
+        };
+        for (reply, watch, send) in [
+            ("HTTP/1.1 204 No Content\r\n\r\n", true, true), ("HTTP/1.1 302 Found\r\nLocation: /y\r\n\r\n", true, false),
+            ("HTTP/1.1 401 Unauthorized\r\n\r\n", true, false), ("HTTP/1.1 404 Not Found\r\n\r\n", false, false),
+            ("HTTP/1.1 503 Busy\r\n\r\n", false, false), ("SSH-2.0-OpenSSH_9\r\n", false, false), ("", false, false),
+        ] {
+            let (link, asked) = to(reply);
+            assert_eq!(link.watch().is_ok(), watch, "{reply}");
+            assert!(asked.join().unwrap().starts_with("GET /x HTTP/1.1\r\n"));
+            let (link, asked) = to(reply);
+            assert_eq!(link.send(true).is_ok(), send, "{reply}");
+            let asked = asked.join().unwrap();
+            assert!(asked.starts_with("POST /x HTTP/1.1\r\n") && asked.contains("Content-Length: 0\r\n"), "{asked}");
+        }
+    }
+
+    #[test]
     fn alerts() {
         let run = |seen: &[bool]| { let mut h = Health::default(); seen.iter().filter_map(|ok| h.see(*ok)).collect::<Vec<_>>() };
         assert_eq!(run(&[true, false, true, false, true]), Vec::<bool>::new(), "single failures stay quiet");

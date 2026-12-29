@@ -182,7 +182,7 @@ You need [rustup](https://rustup.rs), PowerShell 7 and Node.js (for the tests on
 ```powershell
 ./build.ps1 test
 node web/deck.test.mjs; node tests/lang.mjs
-./build.ps1 build; node tests/service.mjs
+./build.ps1 build; node tests/service.mjs; node tests/page.mjs
 ```
 
 The animation at the top is made from Deck's real interface with made-up data, using [three.js](https://github.com/mrdoob/three.js), [Motion](https://github.com/motiondivision/motion) and [HyperFrames](https://github.com/heygen-com/hyperframes). Its source is in [docs/hero](docs/hero). To render it again you also need ffmpeg: run `npm install`, then `npm run render`.
