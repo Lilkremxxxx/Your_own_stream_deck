@@ -1,3 +1,7 @@
 /target
 /tools
 /dist
+/docs/hero/build
+/docs/hero/out
+/docs/hero/.hyperframes
+node_modules
