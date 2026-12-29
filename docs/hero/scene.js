@@ -142,7 +142,7 @@ const turn = beat(-.22, -.16, .12, -.14, -.24);
 
 // ---------- words ----------
 const WORDS = [
-  [0, 2.3, 'Old screen, new controls', 'Turn an old iPad, iPhone or Android into a Stream Deck for your Windows PC.'],
+  [0, 2.3, 'Old screen, new controls', 'Turn your old iPad or iPhone into a Stream Deck for your Windows PC.'],
   [2.5, 5.1, 'Mute with one tap', 'Even in the middle of a game. Every device changes at once.'],
   [5.3, 7.3, 'Slide to set the volume', 'Over your home Wi-Fi. No account, no cloud.'],
   [7.5, 9.7, 'Open a game, get its page', 'Each app can have its own page of buttons.'],

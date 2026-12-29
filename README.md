@@ -7,14 +7,20 @@
 
 # Deck
 
-**Turn an old iPad, iPhone or Android device into a Stream Deck for your Windows PC, over your home network.**
+**Give your old iPad or iPhone a second life as a Stream Deck for your Windows PC.**
 
-[Download](#download) · [Getting started](#getting-started) · [Guides](#guides) · [Limitations](#limitations) · [Build it yourself](#build-it-yourself)
+[Download](#download) · [Getting started](#getting-started) · [Which devices work](#which-devices-work) · [Guides](#guides) · [Limitations](#limitations) · [Build it yourself](#build-it-yourself)
 
 </div>
 
 > [!NOTE]
 > Deck speaks English and Vietnamese. The button at the top of the Deck window switches the PC and every paired device at once.
+
+## Why Deck
+
+Deck started with a 6th-generation iPad from 2018. It no longer gets new versions of iPadOS, but it still has a big, bright touch screen, and that is all a Stream Deck needs.
+
+So put that old iPad or iPhone next to your keyboard. Deck fills it with buttons for your PC: mute the mic, change the volume, run shortcuts, and see your mail and servers at a glance. There is no extra hardware to buy and no app to install on the device. It opens Deck in the browser, over your home Wi-Fi.
 
 ## What it does
 
@@ -25,8 +31,6 @@
 | **Pages that follow your apps** | Open a game and its page appears. Leave it and the previous page comes back. |
 | **Gmail** | Unread mail from several accounts in one tile. Deck only reads; it never changes your mailbox. |
 | **Computers and links** | CPU, RAM, swap and services of a mini PC or server. If something stops, the deck tells you. |
-
-Your devices only need a browser. There is no app to install on them.
 
 ## Edit it on your PC
 
@@ -40,18 +44,24 @@ Drag a button to any cell and change its name, color, icon and size. Your device
 2. Open `deck.exe`. The file is not code-signed, so Windows may warn you. If you trust where you got it, choose **More info → Run anyway**.
 3. When Windows asks about the firewall, choose **Allow** for private networks. Otherwise your phone and tablet cannot connect.
 
-| Device | Needs |
-|---|---|
-| **PC** | Windows 11, or Windows 10 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
-| **iPad, iPhone** | iPadOS or iOS 16 or later |
-| **Android** | Chrome 105 or later |
+The PC needs Windows 11, or Windows 10 with the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Getting started
 
 1. The Deck window opens so you can edit your buttons. Closing it sends Deck to the system tray, where it keeps running. To quit, right-click the tray icon.
-2. Click **Pair a device** and scan the QR code with the camera of your iPad, iPhone or Android device. It must be on the same Wi-Fi as the PC.
-3. On an iPad or iPhone, choose Share → Add to Home Screen to open Deck full screen. It rotates to landscape if rotation lock is off.
+2. Click **Pair a device** and scan the QR code with the camera of your iPad or iPhone. It must be on the same Wi-Fi as the PC.
+3. In Safari, choose Share → Add to Home Screen to open Deck full screen. It rotates to landscape if rotation lock is off.
 4. To start Deck when you sign in, turn on **Start with Windows** in the Deck window.
+
+## Which devices work
+
+| Device | Needs | Status |
+|---|---|---|
+| **iPad** | iPadOS 16 or later: iPad 5th generation (2017) or newer | Tested on an iPad 6th generation |
+| **iPhone** | iOS 16 or later: iPhone 8 (2017) or newer | Tested on an iPhone 14 Plus |
+| **Android** | Chrome 105 or later | Planned |
+
+**Android is next.** The goal is the same: an old phone or tablet from a drawer becomes a deck. You can already pair one and open Deck in Chrome, but it has not been tested on a real Android device yet. If you try it, [open an issue and say how it went](https://github.com/Lilkremxxxx/Your_own_stream_deck/issues).
 
 ## Guides
 
